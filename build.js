@@ -1,0 +1,10 @@
+// Builds the single-file index.html from src/*.js (no dependencies).
+//   node build.js
+const fs = require('fs');
+const path = require('path');
+const order = ['core', 'renderer', 'fonts', 'sprite', 'data', 'world', 'buildings', 'shops', 'street', 'people', 'vehicles', 'main'];
+const src = order.map((n) => `// ---- ${n}.js ----\n` + fs.readFileSync(path.join(__dirname, 'src', n + '.js'), 'utf8')).join('\n');
+const tpl = fs.readFileSync(path.join(__dirname, 'src', 'index.template.html'), 'utf8');
+const out = tpl.replace('/*__SCRIPTS__*/', () => src);
+fs.writeFileSync(path.join(__dirname, 'index.html'), out);
+console.log('index.html', (out.length / 1024).toFixed(1) + ' KB');

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Silent City — an ASCII street in Tokyo</title>
+<meta name="description" content="A live, generative ASCII street scene. Every visit builds a new street: shops, neon, people, cars, rain.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+JP:wght@500;700&display=block" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #030307; overflow: hidden; }
+  #c { position: fixed; inset: 0; display: block; cursor: pointer; image-rendering: pixelated; }
+  #hud { position: fixed; left: 14px; bottom: 10px; font: 500 11px/1.5 "JetBrains Mono", monospace; color: #9aa0b4; letter-spacing: .04em;
+    text-shadow: 0 0 6px #000, 0 0 2px #000; pointer-events: none; opacity: 0; transition: opacity 1.2s; user-select: none; }
+  #hud b { color: #e8e4ff; font-weight: 600; }
+  #hud .k { color: #ff6fbf; }
+  #hud.show { opacity: .9; }
+  #hud.off { display: none; }
+  #err { display: none; position: fixed; inset: 0; color: #ccc; font: 14px monospace; padding: 40px; }
+  #boot { position: fixed; inset: 0; display: grid; place-items: center; color: #ff4fb0; font: 600 14px "JetBrains Mono", monospace; letter-spacing: .3em;
+    text-shadow: 0 0 12px #ff4fb0; transition: opacity .8s; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="boot">SILENT CITY · 東京</div>
+<div id="hud"><b>SILENT CITY</b> · <span id="cond"></span> · <span id="seed"></span><br>
+  <span class="k">click</span> new street · <span class="k">space</span> pause · <span class="k">F</span> fullscreen · <span class="k">+ / −</span> density · <span class="k">H</span> hide</div>
+<div id="err">This needs WebGL. Please open it in a recent Chrome, Edge, Firefox or Safari.</div>
+<script>
+/*__SCRIPTS__*/
+(async function boot() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    await Promise.race([
+      Promise.all([
+        document.fonts.load('16px "DotGothic16"', 'あア亜A'),
+        document.fonts.load('600 12px "JetBrains Mono"', 'A'),
+        document.fonts.load('700 12px "Noto Sans JP"', 'あア亜'),
+      ]),
+      wait(2500),
+    ]);
+  } catch (e) { /* offline: fall back to system fonts */ }
+  App.init();
+  const boot = document.getElementById('boot'); boot.style.opacity = 0; setTimeout(() => boot.remove(), 900);
+  const hud = document.getElementById('hud');
+  hud.classList.add('show');
+  let hideT = setTimeout(() => hud.classList.remove('show'), 7000);
+  addEventListener('mousemove', () => { hud.classList.add('show'); clearTimeout(hideT); hideT = setTimeout(() => hud.classList.remove('show'), 3000); });
+})();
+</script>
+</body>
+</html>
