@@ -219,10 +219,11 @@ function genFloor(W, b, fy, fh, fi) {
     if (chance(0.3)) { const fx = x0 + irnd(1, Math.max(1, ww - 8)); const fc = scaleC(hx(pick(['#e0e0f0', '#f0c8d0', '#a8c8f0', '#f0e0a0'])), 0.5 + T.dark * 0.2, 0); for (let i = 0; i < 7; i++) { g.put(fx + i, ry, G('▄'), fc); g.put(fx + i, ry + 1, G(i % 2 ? '▒' : '█'), fc); } }
     for (let x = x0; x < x0 + ww; x++) if (chance(0.12)) g.put(x, ry - 1, G(pick(['♣', 'ψ', '♠', '*'])), hx('#3a7a3a'));
   } else if (use === 'billboard') {
-    genBillboard(W, b.x0 + 2, fy + 1, b.w - 4, fh - 1, 'wall');
+    genBillboard(W, b.x0 + 2, fy + 1, b.w - 4, fh - 1, 'wall', b);
   } else if (use === 'led') {
     const sw = b.w - 4, sh = fh * 2 - 2;
     W.decor.push(new LedScreen(W, b.x0 + 2, fy - fh + 1, sw, sh));
+    W.adSlots.push({ kind: 'led', b, x: b.x0 + 2, y: fy - fh + 1, w: sw, h: sh });
   }
 }
 
@@ -273,7 +274,7 @@ function genRoof(W, b) {
     if (by > 2) {
       // scaffold
       for (let j = by + bh; j <= y; j++) for (let i = 1; i < bw; i += 5) { put(bx + i, j, j % 2 ? '╳' : '┼', dk); }
-      genBillboard(W, bx, by, bw, bh, 'roof');
+      genBillboard(W, bx, by, bw, bh, 'roof', b);
     }
   } else if (b.roofSign === 'neon') {
     const word = pick(['HOTEL', 'BAR', 'GAME', 'BEER', 'SAKE', 'LOVE', 'CLUB', 'ホテル', 'カラオケ', '居酒屋', '酒', 'NOODLE', 'JAZZ', 'SUSHI', 'KARAOKE']);
@@ -292,9 +293,10 @@ function genRoof(W, b) {
 }
 
 // --- billboards --------------------------------------------------------------------
-function genBillboard(W, x, y, w, h, where) {
+function genBillboard(W, x, y, w, h, where, b) {
   const g = W.sg;
   if (w < 10 || h < 4) return;
+  W.adSlots.push({ kind: where, b, x, y, w, h }); // podspace may take this spot later
   const style = pick(['text', 'text', 'gradient', 'drink', 'face']);
   const hue = rnd(0, 360);
   const bgc = hsl(hue, rnd(0.5, 0.9), rnd(0.35, 0.55), 110);
@@ -503,6 +505,7 @@ function genVerticalSign(W, b) {
     const mh = Math.ceil(m.h / 2);
     if (mh + 4 > yEnd - y) return;
     const bw = m.w + 4, bx = right ? b.x1 - bw - 1 : b.x0 + 1;
+    b.vs = { x0: bx, x1: bx + bw };
     const bgc = hx(pick(['#120814', '#08101a', '#140808', '#101010']));
     for (let j = -1; j <= mh; j++) for (let i = 0; i < bw; i++) { g.put(bx + i, y + j + 1, G(i === 0 ? '▐' : i === bw - 1 ? '▌' : ' '), br, bgc); }
     W.decor.push(new NeonText(bx + 2, y + 1, m, 'half', randNeon(), { letters: [...word].length }));
@@ -510,6 +513,7 @@ function genVerticalSign(W, b) {
     if (chance(0.5)) W.decor.push(bl);
     return;
   }
+  b.vs = { x0: sx, x1: sx + sw };
   while (y < yEnd - 4) {
     const word = pick(FLOOR_TENANTS);
     const chars = [...word];

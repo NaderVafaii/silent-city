@@ -11,7 +11,7 @@ class World {
     T.beamK = T.time === 'dusk' ? 0.6 : 1;
     this.sg = new Grid(cols, rows); this.g = new Grid(cols, rows); this.dots = new Dots(this.g);
     for (const k of ['decor', 'props', 'fgProps', 'doors', 'ashtrays', 'vending', 'benches', 'touts', 'cooks', 'steamVents', 'smokeVents',
-      'lightSpill', 'litWindows', 'lamps', 'busQueue', 'fx', 'people', 'vehicles', 'cyclists', 'dogs', 'buildings', 'avLights']) this[k] = [];
+      'lightSpill', 'litWindows', 'lamps', 'busQueue', 'fx', 'people', 'vehicles', 'cyclists', 'dogs', 'buildings', 'avLights', 'adSlots']) this[k] = [];
     const S = (k) => subSeed(this, k);
     S('sky'); genSky(this);
     S('skyline'); genSkyline(this);
