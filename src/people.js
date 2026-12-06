@@ -258,7 +258,7 @@ class Person {
     const cx = Math.round(this.x), fy = Math.round(this.y);
     const top = fy - this.h + 1;
     const lx = clamp(cx, 0, W.L.W - 1);
-    const lightK = this.fg ? 0.8 : clamp(0.45 + 0.5 * (W.light ? W.light[lx] : 0.6), 0.45, 1.2);
+    const lightK = this.fg ? (W.T.time === 'day' ? 0.52 : 0.8) : clamp(0.45 + 0.5 * (W.light ? W.light[lx] : 0.6), 0.45, 1.2);
     const L = (c) => scaleC(c, lightK, 0);
     const side = this.view === 'side';
     const flip = side && this.dir < 0;

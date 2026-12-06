@@ -59,9 +59,13 @@ const WIN_LIGHTS = [[5, '#f0b866'], [3, '#ffd89a'], [2, '#d8e8ff'], [1, '#b0ffe0
 function drawWindow(W, b, x, y, w, h, o = {}) {
   const g = W.sg, m = b.mat;
   const frame = o.frame || scaleC(hx('#9aa0a8'), 0.42 + W.T.dark * 0.2, 0);
-  const lit = o.lit !== undefined ? o.lit : chance(W.T.time === 'late' ? 0.3 : 0.55);
+  const day = W.T.time === 'day';
+  let lit = o.lit !== undefined ? o.lit : chance(W.T.time === 'late' ? 0.3 : day ? 0.1 : 0.55);
+  const rDay = o.lit !== undefined ? R() : 1; // drawn whatever the time, so the street stays the same
+  if (day && o.lit && rDay < 0.75) lit = false; // offices and shops keep fewer lights on by day
   const lc = hx(o.light || wpick(WIN_LIGHTS));
-  const inside = lit ? scaleC(lc, rnd(0.45, 0.75), irnd(55, 85)) : hx('#090c15');
+  // by day unlit glass reflects the sky
+  const inside = lit ? scaleC(lc, rnd(0.45, 0.75), irnd(55, 85)) : day ? hx(W.T.weather === 'rain' || W.T.weather === 'snow' ? '#1c2028' : '#18263a') : hx('#090c15');
   // frame
   for (let i = 0; i < w; i++) { g.put(x + i, y, G(i === 0 ? '┌' : i === w - 1 ? '┐' : '─'), frame, m.bg); g.put(x + i, y + h - 1, G(i === 0 ? '└' : i === w - 1 ? '┘' : '─'), frame, m.bg); }
   for (let j = 1; j < h - 1; j++) { g.put(x, y + j, G('│'), frame, m.bg); g.put(x + w - 1, y + j, G('│'), frame, m.bg); }
@@ -71,7 +75,7 @@ function drawWindow(W, b, x, y, w, h, o = {}) {
   for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
     let ch = ' ', fc = inside;
     if (!lit && style !== 'frosted') {
-      if ((i + j) === Math.floor(w * 0.6) || (i + j) === Math.floor(w * 0.6) + 1) { ch = '╱'; fc = hx('#1d2436'); }
+      if ((i + j) === Math.floor(w * 0.6) || (i + j) === Math.floor(w * 0.6) + 1) { ch = '╱'; fc = hx(day ? '#3a4c66' : '#1d2436'); }
     } else if (style === 'curtain') {
       const open = o.open !== undefined ? o.open : 0.35;
       if (i <= Math.ceil((w - 2) * open / 2) || i >= w - 1 - Math.ceil((w - 2) * open / 2)) { ch = '░'; fc = cc; }
@@ -176,7 +180,7 @@ function genFloor(W, b, fy, fh, fi) {
       }
     }
   } else if (use === 'office') {
-    const lit = chance(0.6);
+    const lit = chance(W.T.time === 'day' ? 0.25 : 0.6);
     const lc = lit ? hx(pick(['#dfeaff', '#eef4ff', '#fff2d8']), 0) : 0;
     for (let j = fy + 2; j < fy + fh - 1; j++) for (let x = x0; x < x0 + inner; x++) {
       const mull = (x - x0) % b.mullion === 0;
@@ -189,7 +193,8 @@ function genFloor(W, b, fy, fh, fi) {
         else if (j === fy + fh - 3 && hash1(x * 3 + j * 5) > 0.75) { ch = '▪'; fc = hx('#6aa0ff', 90); }
         g.put(x, j, G(ch), fc, scaleC(lc, 0.36, 60));
       } else {
-        g.put(x, j, G((x + j) % 9 === 0 ? '╱' : ' '), hx('#1c2436'), hx('#0b1020'));
+        if (T.time === 'day') g.put(x, j, G((x + j) % 9 === 0 ? '╱' : ' '), hx('#40526c'), hx(j === fy + 2 ? '#22324a' : '#1a283c'));
+        else g.put(x, j, G((x + j) % 9 === 0 ? '╱' : ' '), hx('#1c2436'), hx('#0b1020'));
       }
     }
     if (lit) for (let x = x0; x < x0 + inner; x++) if ((x - x0) % b.mullion) W.litWindows.length < 400 && 0;

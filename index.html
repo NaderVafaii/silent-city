@@ -19,7 +19,7 @@
 
   /* ---- menu: plain text like a terminal HUD; every item is clickable ---- */
   #menu { position: fixed; left: 14px; bottom: 10px; z-index: 5; font: 500 clamp(11.5px, .66vw, 14px)/1.55 "JetBrains Mono", ui-monospace, Menlo, monospace;
-    color: #9aa0b4; letter-spacing: .04em; text-shadow: 0 0 6px #000, 0 0 2px #000, 0 0 1px #000; user-select: none; -webkit-user-select: none;
+    color: #9aa0b4; letter-spacing: .04em; text-shadow: 0 0 6px #000, 0 0 3px #000, 0 0 1px #000, 0 0 1px #000; user-select: none; -webkit-user-select: none;
     transition: opacity .8s ease; }
   #menu.idle { opacity: 0; pointer-events: none; }
   #menu b { color: #e8e4ff; font-weight: 600; }
@@ -30,6 +30,10 @@
   #menu a:hover .k { color: #ffb0dc; }
   #menu a.hit { color: #ffd35f; }
   #menu .val { color: #d8dcf0; }
+  #menu .dot { display: none; color: #ff4d6d; }
+  #menu a.on .dot { display: inline; animation: beat 2s ease-in-out infinite; }
+  #menu a.on #vLive { color: #d8dcf0; }
+  @keyframes beat { 50% { opacity: .25; } }
   #menu .show-mini { display: none; }
   #menu.mini .full-only { display: none; }
   #menu.mini .show-mini { display: inline; }
@@ -42,6 +46,7 @@
   <div class="full-only"><b>SILENT CITY</b> · <a data-act="time" title="change the time of day"><span class="k">T</span> <span id="vTime" class="val"></span></a> · <a data-act="weather" title="change the weather"><span class="k">W</span> <span id="vWx" class="val"></span></a> · <span id="seed" class="dim"></span></div>
   <div class="full-only">
     <a data-act="random" title="randomize everything"><span class="k">R</span> random</a> ·
+    <a data-act="live" id="mLive" title="follow the real clock: day, dusk, night and late night come at their real times"><span class="k">L</span> <span class="dot">●</span> <span id="vLive">live</span></a> ·
     <a data-act="street" title="new street, same time and weather"><span class="k">N</span> new street</a> ·
     <a data-act="zout" title="zoom out"><span class="k">−</span></a> <span id="vZoom" class="dim"></span> <a data-act="zin" title="zoom in"><span class="k">+</span></a> zoom ·
     <a data-act="pause" title="pause / play"><span class="k">space</span> <span id="vPause">pause</span></a> ·
@@ -439,7 +444,11 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D uAtlas, uGlyph, uFg, uBg, uGlow, uGlow2;
 uniform vec2 uGrid, uCell, uAtlasPx, uView, uOff;
-uniform float uMode, uGlowK, uTime;
+uniform float uMode, uGlowK, uTime, uEmK;
+uniform vec4 uGrade;
+// daylight grade: dim colours get brighter and pick up some sky light,
+// glowing ones keep their colour
+vec3 grade(vec4 c){ return mix(c.rgb*uGrade.x + uGrade.yzw, c.rgb, smoothstep(0.06, 0.3, c.a)); }
 void cellSample(vec2 px, out vec3 col, out vec3 em){
   vec2 cell = floor(px / uCell);
   vec2 local = px - cell*uCell;
@@ -450,8 +459,8 @@ void cellSample(vec2 px, out vec3 col, out vec3 em){
   float a = texture2D(uAtlas, (slot*uCell + local) / uAtlasPx).a;
   vec4 fg = texture2D(uFg, tc);
   vec4 bg = texture2D(uBg, tc);
-  col = mix(bg.rgb, fg.rgb, a);
-  em = bg.rgb*bg.a + fg.rgb*(fg.a*a);
+  col = min(mix(grade(bg), grade(fg), a), vec3(1.0));
+  em = (bg.rgb*bg.a + fg.rgb*(fg.a*a))*uEmK;
 }
 void main(){
   vec2 px = vec2(vUv.x*uView.x, (1.0-vUv.y)*uView.y) + uOff;
@@ -502,7 +511,7 @@ class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
     this.tAtlas = this.tex(); this.tGlyph = this.tex(); this.tFg = this.tex(); this.tBg = this.tex();
     this.fbos = [];
-    this.glowK = 1.0;
+    this.glowK = 1.0; this.grade = [1, 0, 0, 0]; this.emK = 1;
   }
   program(vs, fs) {
     const gl = this.gl;
@@ -597,6 +606,8 @@ class Renderer {
     gl.uniform2f(P.u.uOff, this.offX, this.offY);
     gl.uniform1f(P.u.uTime, time);
     gl.uniform1f(P.u.uGlowK, this.glowK);
+    gl.uniform1f(P.u.uEmK, this.emK);
+    gl.uniform4f(P.u.uGrade, this.grade[0], this.grade[1], this.grade[2], this.grade[3]);
     // 1) emissive pass at half resolution
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fE.f);
     gl.viewport(0, 0, this.fE.w, this.fE.h);
@@ -892,20 +903,35 @@ function makeLayout(W, H) {
   return L;
 }
 
-const TIMES = ['dusk', 'night', 'late'];
+const TIMES = ['day', 'dusk', 'night', 'late'];
+
+// daylight: the renderer multiplies every non-glowing colour by gain and adds
+// a little sky light (T.grade). Colours drawn for the sky and the hazy far
+// skyline are given in their final look and divided back here, so they come
+// out exactly as written.
+function preC(T, c) {
+  if (!T.grade) return c;
+  const [gn, lr, lg, lb] = T.grade;
+  const f = (v, l) => clamp(Math.round((v - l * 255) / gn), 0, 255);
+  return C(f(cR(c), lr), f(cG(c), lg), f(cB(c), lb), cE(c));
+}
+const hxD = (T, h, e = 0) => preC(T, hx(h, e));
 const WEATHERS = ['clear', 'rain', 'snow', 'sakura'];
 function makeTheme(over = {}) {
   const T = {};
   // every random draw happens up front, so overriding time or weather leaves
   // the rest of the city exactly as it was
-  const time = wpick([[2, 'dusk'], [6, 'night'], [2, 'late']]);
+  const time = wpick([[2.5, 'day'], [2, 'dusk'], [5, 'night'], [1.8, 'late']]);
   const weather = wpick([[52, 'clear'], [26, 'rain'], [9, 'snow'], [13, 'sakura']]);
   const rLate = R(), rWet = R(), rMoon = R(), moonPhase = rnd(0.15, 1), train = chance(0.5), tower = chance(0.35);
   T.time = over.time || time;
   T.weather = over.weather || weather;
   if (!over.time && T.weather === 'sakura' && T.time === 'late' && rLate < 0.5) T.time = 'night';
   T.wet = T.weather === 'rain' || (T.weather === 'clear' && rWet < 0.3);
-  T.moon = T.weather === 'clear' || T.weather === 'sakura' ? rMoon < 0.75 : false;
+  const day = T.time === 'day';
+  T.grade = day ? [2.0, 10 / 255, 12 / 255, 17 / 255] : null;
+  T.moon = !day && (T.weather === 'clear' || T.weather === 'sakura') ? rMoon < 0.75 : false;
+  T.sun = day && (T.weather === 'clear' || T.weather === 'sakura') && rMoon < 0.8;
   T.moonPhase = moonPhase;
   T.train = train;
   T.tower = tower;
@@ -915,12 +941,24 @@ function makeTheme(over = {}) {
     night: ['#03040b', '#070a1c', '#110f2c', '#241638', '#4a2346'],
     late: ['#010207', '#040612', '#090a1e', '#13112a', '#291a33'],
   };
-  T.sky = skies[T.time].map((h) => hx(h));
-  if (T.weather === 'rain') T.sky = ['#07080d', '#0d0f17', '#161722', '#24212f', '#3a2c3c'].map((h) => hx(h));
-  if (T.weather === 'snow') T.sky = ['#0b0d16', '#141826', '#1f2336', '#2f3248', '#4b4560'].map((h) => hx(h));
-  T.dark = T.time === 'dusk' ? 0.85 : T.time === 'night' ? 0.62 : 0.5;  // ambient light on materials
-  T.crowd = T.time === 'late' ? 0.45 : T.time === 'dusk' ? 1.0 : 0.85;
-  T.closed = T.time === 'late' ? 0.3 : 0.06;  // share of shops with shutters down
+  if (day) {
+    const ds = {
+      clear: ['#2e6cc0', '#4d8ad6', '#7cb0e6', '#abcfee', '#d8e8f2'],
+      sakura: ['#4a86d0', '#6fa3de', '#9dc1ea', '#cadbf0', '#f2dde8'],
+      rain: ['#4e5662', '#5e6672', '#6e7682', '#7e8590', '#949aa2'],
+      snow: ['#8a929e', '#9ca3ae', '#aeb4be', '#c0c5cc', '#d6d9de'],
+    };
+    T.sky = ds[T.weather].map((h) => hxD(T, h));
+  } else {
+    T.sky = skies[T.time].map((h) => hx(h));
+    if (T.weather === 'rain') T.sky = ['#07080d', '#0d0f17', '#161722', '#24212f', '#3a2c3c'].map((h) => hx(h));
+    if (T.weather === 'snow') T.sky = ['#0b0d16', '#141826', '#1f2336', '#2f3248', '#4b4560'].map((h) => hx(h));
+  }
+  T.dark = day ? 0.9 : T.time === 'dusk' ? 0.85 : T.time === 'night' ? 0.62 : 0.5;  // ambient light on materials
+  T.crowd = T.time === 'late' ? 0.45 : T.time === 'dusk' || day ? 1.0 : 0.85;
+  T.closed = T.time === 'late' ? 0.3 : day ? 0.1 : 0.06;  // share of shops with shutters down
+  T.glowK = day ? 0.5 : T.time === 'dusk' ? 0.85 : 1;  // bloom strength
+  T.emK = day ? 0.45 : 1;  // how much glowing colours feed the bloom
   return T;
 }
 
@@ -952,7 +990,7 @@ function genSky(W) {
   }
   // stars (animated twinkle)
   W.stars = [];
-  const nStars = T.weather === 'clear' || T.weather === 'sakura' ? Math.floor(L.W * L.H / (T.time === 'dusk' ? 700 : 220)) : 0;
+  const nStars = T.time !== 'day' && (T.weather === 'clear' || T.weather === 'sakura') ? Math.floor(L.W * L.H / (T.time === 'dusk' ? 700 : 220)) : 0;
   for (let i = 0; i < nStars; i++) {
     const y = Math.floor(Math.pow(R(), 1.6) * (L.gTop - 10));
     W.stars.push({ x: irnd(0, L.W - 1), y, ch: wpick([[6, '.'], [3, '·'], [1, '+'], [1, '*'], [0.4, '✦']]), ph: rnd(0, 6.28), sp: rnd(0.5, 3), b: rnd(0.35, 1) });
@@ -963,9 +1001,26 @@ function genSky(W) {
     W.moon = { x: mx, y: my };
     drawMoon(g, mx, my, T.moonPhase, T);
   }
+  // the sun, high up in a clear daytime sky
+  if (T.sun) {
+    const sx = irnd(Math.floor(L.W * 0.12), Math.floor(L.W * 0.88)), sy = irnd(3, Math.max(4, Math.floor(L.gTop * 0.25)));
+    W.sun = { x: sx, y: sy };
+    for (let y = -9; y <= 9; y++) for (let x = -22; x <= 22; x++) {
+      const d = Math.sqrt((x / 2.2) ** 2 + y * y);
+      if (d > 9 || !g.inb(sx + x, sy + y)) continue;
+      g.tintBg(sx + x, sy + y, hxD(T, '#fff6dc'), 0.55 * Math.pow(1 - d / 9, 1.6), 0);
+    }
+    const disc = hx('#fffdf2', 255);
+    for (let y = -2; y <= 2; y++) for (let x = -5; x <= 5; x++) {
+      const d = (x * x) / 25 + (y * y) / 5.3;
+      if (d > 1 || !g.inb(sx + x, sy + y)) continue;
+      const i = (sy + y) * g.w + sx + x;
+      g.ch[i] = G(y === -2 ? '▄' : y === 2 ? '▀' : '█'); g.fg[i] = disc; g.z[i] = Z_CLOUD;
+    }
+  }
   // clouds (animated drift)
   W.clouds = [];
-  const nC = T.weather === 'rain' ? 9 : T.weather === 'snow' ? 7 : irnd(1, 5);
+  const nC = T.weather === 'rain' ? 9 : T.weather === 'snow' ? 7 : T.time === 'day' ? irnd(3, 7) : irnd(1, 5);
   for (let i = 0; i < nC; i++) W.clouds.push(makeCloud(L, T, rnd(-0.3, 1.1) * L.W));
 }
 
@@ -1006,7 +1061,8 @@ function makeCloud(L, T, x) {
     const d = dx * dx + dy * dy * 1.5 + noise1(i * 0.3 + j * 5.1 + x) * 0.35;
     if (d < 0.75) cells.push([i, j, d < 0.25 ? '▓' : d < 0.5 ? '▒' : '░']);
   }
-  const base = T.time === 'dusk' ? hx('#7a5a86') : T.weather === 'rain' ? hx('#2a2a38') : hx('#2b2440');
+  const base = T.time === 'day' ? hxD(T, T.weather === 'rain' ? '#6a707a' : T.weather === 'snow' ? '#c4c8d0' : T.weather === 'sakura' ? '#f8f0f4' : '#f4f6fa')
+    : T.time === 'dusk' ? hx('#7a5a86') : T.weather === 'rain' ? hx('#2a2a38') : hx('#2b2440');
   return { x, y, w, h, cells, sp: rnd(0.4, 1.6) * (T.weather === 'rain' ? 1.6 : 1), col: base };
 }
 
@@ -1048,7 +1104,10 @@ function genSkyline(W) {
   W.avLights = [];
   const baseY = L.gTop + 2;
   const amb = T.time === 'dusk' ? 1.3 : 1;
-  const silh = [hx('#0c1024'), hx('#0e1228'), hx('#10142c'), hx('#121630')].map((c) => scaleC(c, amb));
+  const day = T.time === 'day', grey = T.weather === 'rain' || T.weather === 'snow';
+  // by day the far towers are hazy blue-grey shapes, lighter the further they are
+  const silh = day ? (grey ? ['#8a9099', '#868c96', '#7a818c', '#767d88'] : ['#9cb2cc', '#97adc8', '#8399b4', '#7f95b0']).map((h) => hxD(T, h))
+    : [hx('#0c1024'), hx('#0e1228'), hx('#10142c'), hx('#121630')].map((c) => scaleC(c, amb));
   // two depth rows of towers
   for (let layer = 0; layer < 2; layer++) {
     let x = -irnd(0, 20);
@@ -1058,7 +1117,8 @@ function genSkyline(W) {
       const h = irnd(Math.floor(hMax * 0.25), Math.floor(hMax));
       const top = Math.max(2, baseY - h);
       const col = layer === 0 ? silh[irnd(0, 1)] : silh[irnd(2, 3)];
-      const winC = pick([hx('#d8b46a', 30), hx('#b9c8e0', 25), hx('#e0a868', 30)]);
+      const winC0 = pick([hx('#d8b46a', 30), hx('#b9c8e0', 25), hx('#e0a868', 30)]);
+      const winC = day ? scaleC(col, 0.82, 0) : winC0;
       const style = irnd(0, 3);
       for (let y = top; y < baseY; y++) for (let i = 0; i < w; i++) {
         const xx = x + i; if (xx < 0 || xx >= L.W) continue;
@@ -1072,7 +1132,7 @@ function genSkyline(W) {
           else if (style === 1) { lit = (y - top) % 3 === 0 && hash1(xx + y * 3) > 0.1; ch = '-'; }
           else if (style === 2) { lit = (i % 3 === 1) && hash1(xx * 5 + y * 11) > 0.45; ch = ':'; }
           else lit = hash1(xx * 7 + y * 17) > 0.8;
-          if (lit) { g.ch[k] = G(ch); g.fg[k] = scaleC(winC, layer ? 0.7 : 0.55); }
+          if (lit) { g.ch[k] = G(ch); g.fg[k] = day ? winC : scaleC(winC, layer ? 0.7 : 0.55); }
         }
       }
       // crown details
@@ -1098,7 +1158,7 @@ function genSkyline(W) {
   if (T.tower) {
     const tx = irnd(Math.floor(L.W * 0.1), Math.floor(L.W * 0.9));
     const th = Math.floor(L.gTop * 0.85), ty = Math.max(1, baseY - th);
-    const red = hx('#c8452e', 45), white = hx('#d9d4cc', 40);
+    const red = day ? hxD(T, '#c8553e') : hx('#c8452e', 45), white = day ? hxD(T, '#e4e0d8') : hx('#d9d4cc', 40);
     for (let y = ty; y < baseY; y++) {
       const f = (y - ty) / th;
       const half = Math.max(0, Math.floor(1 + f * f * 9));
@@ -1115,7 +1175,7 @@ function genSkyline(W) {
       // observation decks
       if (Math.abs(f - 0.42) < 0.012 || Math.abs(f - 0.62) < 0.012) for (let i = -half - 1; i <= half + 1; i++) {
         const xx = tx + i; if (!g.inb(xx, y)) continue; const k = y * L.W + xx;
-        g.ch[k] = G('█'); g.fg[k] = hx('#e8c88a', 90); g.z[k] = Z_FAR + 1;
+        g.ch[k] = G('█'); g.fg[k] = day ? hxD(T, '#c8ccd4') : hx('#e8c88a', 90); g.z[k] = Z_FAR + 1;
       }
     }
     W.avLights.push({ x: tx, y: ty - 1, sp: 2, ph: 0 });
@@ -1184,9 +1244,13 @@ const WIN_LIGHTS = [[5, '#f0b866'], [3, '#ffd89a'], [2, '#d8e8ff'], [1, '#b0ffe0
 function drawWindow(W, b, x, y, w, h, o = {}) {
   const g = W.sg, m = b.mat;
   const frame = o.frame || scaleC(hx('#9aa0a8'), 0.42 + W.T.dark * 0.2, 0);
-  const lit = o.lit !== undefined ? o.lit : chance(W.T.time === 'late' ? 0.3 : 0.55);
+  const day = W.T.time === 'day';
+  let lit = o.lit !== undefined ? o.lit : chance(W.T.time === 'late' ? 0.3 : day ? 0.1 : 0.55);
+  const rDay = o.lit !== undefined ? R() : 1; // drawn whatever the time, so the street stays the same
+  if (day && o.lit && rDay < 0.75) lit = false; // offices and shops keep fewer lights on by day
   const lc = hx(o.light || wpick(WIN_LIGHTS));
-  const inside = lit ? scaleC(lc, rnd(0.45, 0.75), irnd(55, 85)) : hx('#090c15');
+  // by day unlit glass reflects the sky
+  const inside = lit ? scaleC(lc, rnd(0.45, 0.75), irnd(55, 85)) : day ? hx(W.T.weather === 'rain' || W.T.weather === 'snow' ? '#1c2028' : '#18263a') : hx('#090c15');
   // frame
   for (let i = 0; i < w; i++) { g.put(x + i, y, G(i === 0 ? '┌' : i === w - 1 ? '┐' : '─'), frame, m.bg); g.put(x + i, y + h - 1, G(i === 0 ? '└' : i === w - 1 ? '┘' : '─'), frame, m.bg); }
   for (let j = 1; j < h - 1; j++) { g.put(x, y + j, G('│'), frame, m.bg); g.put(x + w - 1, y + j, G('│'), frame, m.bg); }
@@ -1196,7 +1260,7 @@ function drawWindow(W, b, x, y, w, h, o = {}) {
   for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
     let ch = ' ', fc = inside;
     if (!lit && style !== 'frosted') {
-      if ((i + j) === Math.floor(w * 0.6) || (i + j) === Math.floor(w * 0.6) + 1) { ch = '╱'; fc = hx('#1d2436'); }
+      if ((i + j) === Math.floor(w * 0.6) || (i + j) === Math.floor(w * 0.6) + 1) { ch = '╱'; fc = hx(day ? '#3a4c66' : '#1d2436'); }
     } else if (style === 'curtain') {
       const open = o.open !== undefined ? o.open : 0.35;
       if (i <= Math.ceil((w - 2) * open / 2) || i >= w - 1 - Math.ceil((w - 2) * open / 2)) { ch = '░'; fc = cc; }
@@ -1301,7 +1365,7 @@ function genFloor(W, b, fy, fh, fi) {
       }
     }
   } else if (use === 'office') {
-    const lit = chance(0.6);
+    const lit = chance(W.T.time === 'day' ? 0.25 : 0.6);
     const lc = lit ? hx(pick(['#dfeaff', '#eef4ff', '#fff2d8']), 0) : 0;
     for (let j = fy + 2; j < fy + fh - 1; j++) for (let x = x0; x < x0 + inner; x++) {
       const mull = (x - x0) % b.mullion === 0;
@@ -1314,7 +1378,8 @@ function genFloor(W, b, fy, fh, fi) {
         else if (j === fy + fh - 3 && hash1(x * 3 + j * 5) > 0.75) { ch = '▪'; fc = hx('#6aa0ff', 90); }
         g.put(x, j, G(ch), fc, scaleC(lc, 0.36, 60));
       } else {
-        g.put(x, j, G((x + j) % 9 === 0 ? '╱' : ' '), hx('#1c2436'), hx('#0b1020'));
+        if (T.time === 'day') g.put(x, j, G((x + j) % 9 === 0 ? '╱' : ' '), hx('#40526c'), hx(j === fy + 2 ? '#22324a' : '#1a283c'));
+        else g.put(x, j, G((x + j) % 9 === 0 ? '╱' : ' '), hx('#1c2436'), hx('#0b1020'));
       }
     }
     if (lit) for (let x = x0; x < x0 + inner; x++) if ((x - x0) % b.mullion) W.litWindows.length < 400 && 0;
@@ -3012,7 +3077,7 @@ function genPoles(W) {
       if (tr) { const tx = px + 2; g.text(tx, arms[1] + 2, '▗▄▖', pc); for (let j = 3; j < 6; j++) g.text(tx, arms[1] + j, '▐█▌', pc); g.text(tx, arms[1] + 6, '▝▀▘', pc); }
       if (lamp) {
         const ly = L.gTop + 2;
-        g.text(px - 3, ly, '━━━', pd); g.put(px - 4, ly, G('◖'), pc); g.put(px - 3, ly + 1, G('▀'), withE(lampC, 255));
+        g.text(px - 3, ly, '━━━', pd); g.put(px - 4, ly, G('◖'), pc); g.put(px - 3, ly + 1, G('▀'), T.time === 'day' ? scaleC(lampC, 0.5, 0) : withE(lampC, 255));
       }
       if (plate) { g.text(px - 1, gy - 9, plate.padEnd(4, ' ').slice(0, 4), hx('#ffffff', 20), hx('#1a3a8a')); }
       // yellow-black guard
@@ -3077,7 +3142,8 @@ function genTrees(W) {
         const d = (i * i) / (r * r) + (j * j) / ((r / 1.8) ** 2) + noise1(i * 0.6 + j * 2 + tx) * 0.35;
         if (d < 1) cells.push([i, j, d, hash1(i * 7 + j * 13 + tx)]);
       }
-      const leaf = sakura ? [hx('#ffb7d0', 40), hx('#ff9ac0', 30), hx('#ffd6e6', 50), hx('#e37aa4', 20)] : [hx('#3e7a3a'), hx('#4e8e44'), hx('#2e5a32'), hx('#62984a')];
+      const leaf = sakura ? (T.grade ? [hxD(T, '#f7a6c4'), hxD(T, '#ee8cb4'), hxD(T, '#ffcfe1'), hxD(T, '#d66c98')]
+        : [hx('#ffb7d0', 40), hx('#ff9ac0', 30), hx('#ffd6e6', 50), hx('#e37aa4', 20)]) : [hx('#3e7a3a'), hx('#4e8e44'), hx('#2e5a32'), hx('#62984a')];
       addProp(W, tx, gy, (g, t) => {
         for (let j = cy + 2; j <= gy; j++) { g.put(tx, j, G('▐'), hx('#3a2a20')); g.put(tx + 1, j, G('▌'), hx('#2a1c14')); }
         g.put(tx - 1, cy + 4, G('╲'), hx('#3a2a20')); g.put(tx + 2, cy + 3, G('╱'), hx('#3a2a20'));
@@ -3121,7 +3187,10 @@ function bakeAscii(W) {
 // bake shop light spilling onto the sidewalk + street lamp pools; per-column light
 function bakeLight(W) {
   const g = W.sg, L = W.L;
-  W.light = new Float32Array(L.W).fill(0.35);
+  const day = W.T.time === 'day';
+  // by day the sun lights everything evenly (the renderer brightens the rest)
+  W.light = new Float32Array(L.W).fill(day ? 0.12 : 0.35);
+  if (day) { for (const s of W.lightSpill) for (let x = s.x0; x < s.x1; x++) for (let y = L.walkTop; y <= L.walkBot - 2; y++) g.tintBg(x, y, s.c, 0.04 * s.k, 0); return; }
   const add = (x, k) => { if (x >= 0 && x < L.W) W.light[x] = Math.min(1.6, W.light[x] + k); };
   for (const s of W.lightSpill) {
     for (let x = s.x0 - 6; x < s.x1 + 6; x++) {
@@ -3408,7 +3477,7 @@ class Person {
     const cx = Math.round(this.x), fy = Math.round(this.y);
     const top = fy - this.h + 1;
     const lx = clamp(cx, 0, W.L.W - 1);
-    const lightK = this.fg ? 0.8 : clamp(0.45 + 0.5 * (W.light ? W.light[lx] : 0.6), 0.45, 1.2);
+    const lightK = this.fg ? (W.T.time === 'day' ? 0.52 : 0.8) : clamp(0.45 + 0.5 * (W.light ? W.light[lx] : 0.6), 0.45, 1.2);
     const L = (c) => scaleC(c, lightK, 0);
     const side = this.view === 'side';
     const flip = side && this.dir < 0;
@@ -4542,7 +4611,7 @@ class World {
     R = mulberry32(seed);
     const L = this.L = makeLayout(cols, rows);
     const T = this.T = makeTheme(over);
-    T.beamK = T.time === 'dusk' ? 0.6 : 1;
+    T.beamK = T.time === 'day' ? 0 : T.time === 'dusk' ? 0.6 : 1;
     this.sg = new Grid(cols, rows); this.g = new Grid(cols, rows); this.dots = new Dots(this.g);
     for (const k of ['decor', 'props', 'fgProps', 'doors', 'ashtrays', 'vending', 'benches', 'touts', 'cooks', 'steamVents', 'smokeVents',
       'lightSpill', 'litWindows', 'lamps', 'busQueue', 'fx', 'people', 'vehicles', 'cyclists', 'dogs', 'buildings', 'avLights', 'adSlots']) this[k] = [];
@@ -4858,6 +4927,7 @@ class World {
     }
     const span = L.roadBot - L.roadTop + 3;
     const RAMP = ['.', ':', '¦', '|', '│'];
+    const dayK = this.T.time === 'day' ? 0.35 : 1; // daylight washes most of the reflection out
     for (let y = L.roadTop + 1; y <= L.roadBot; y++) {
       const d = y - L.roadTop;
       const fade = Math.pow(1 - d / span, 1.1);
@@ -4869,7 +4939,7 @@ class World {
         const n = noise1(x * 0.9 + y * 7.3 + t * 0.7) * 0.5 + noise1(y * 2.1 - t * 1.6 + x * 0.13) * 0.5;
         const k = fade * clamp(0.6 + n * 0.9, 0, 1.3);
         if (k <= 0.03) continue;
-        const lv = Math.min(1, w / 2.2) * k;
+        const lv = Math.min(1, w / 2.2) * k * dayK;
         if (lv < 0.025) continue;
         const cr = (cl[o] * 2 + cl[xl] + cl[xr]) * 0.25, cg = (cl[o + 1] * 2 + cl[xl + 1] + cl[xr + 1]) * 0.25, cb = (cl[o + 2] * 2 + cl[xl + 2] + cl[xr + 2]) * 0.25;
         const i = y * W_ + x;
@@ -5032,7 +5102,21 @@ class Weather {
 // ============================================================================
 //  app: canvas, sizing, loop, input
 // ============================================================================
-const TIME_LABEL = { dusk: ['黄昏', 'dusk'], night: ['夜', 'night'], late: ['深夜', 'late night'] };
+// live mode: the time of day follows the real local clock. Sunrise and sunset
+// move with the season (about 6:40 / 16:30 in December, 4:30 / 19:00 in June).
+function liveTime(d = new Date()) {
+  const doy = (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 864e5;
+  const sunset = 17.8 + 1.2 * Math.cos((doy - 172) / 365.25 * 2 * Math.PI), sunrise = 24 - sunset - 0.8;
+  const h = d.getHours() + d.getMinutes() / 60;
+  if (h >= sunrise + 0.6 && h < sunset - 0.6) return 'day';
+  if (h >= sunrise - 0.6 && h < sunrise + 0.6) return 'dusk'; // dawn
+  if (h >= sunset - 0.6 && h < sunset + 0.7) return 'dusk';
+  if (h >= sunset + 0.7) return 'night';
+  return 'late'; // after midnight
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+
+const TIME_LABEL = { day: ['昼', 'day'], dusk: ['黄昏', 'dusk'], night: ['夜', 'night'], late: ['深夜', 'late night'] };
 const WX_LABEL = { clear: ['晴れ', 'clear'], rain: ['雨', 'rain'], snow: ['雪', 'snow'], sakura: ['桜', 'sakura'] };
 const App = {
   zoomStep: 0, paused: false, over: {},
@@ -5044,11 +5128,16 @@ const App = {
     this.fixedSeed = params.get('seed');
     if (TIMES.includes(params.get('time'))) this.over.time = params.get('time');
     if (WEATHERS.includes(params.get('weather'))) this.over.weather = params.get('weather');
+    let stored = null; try { stored = localStorage.getItem('silentcity.live'); } catch (e) { /* private mode */ }
+    this.live = params.get('live') !== null ? params.get('live') !== '0' : !this.over.time && stored === '1';
+    if (this.live) this.over.time = liveTime();
+    // in live mode, check the clock and move to the next part of the day when it comes
+    setInterval(() => this.tickLive(), 1000);
     this.make(this.fixedSeed ? hashStr(this.fixedSeed) : this.newSeed());
     addEventListener('resize', () => { clearTimeout(this.rt); this.rt = setTimeout(() => this.make(this.world.seed), 250); });
     // every action works with the mouse (menu buttons) and the keyboard
     const act = {
-      time: () => this.cycleTime(), weather: () => this.cycleWeather(), street: () => this.newStreet(), random: () => this.randomAll(),
+      time: () => this.cycleTime(), weather: () => this.cycleWeather(), street: () => this.newStreet(), random: () => this.randomAll(), live: () => this.toggleLive(),
       zin: () => this.zoomBy(1), zout: () => this.zoomBy(-1), pause: () => this.togglePause(), full: () => this.toggleFull(), hide: () => this.toggleMenu(),
     };
     this.act = act;
@@ -5060,7 +5149,7 @@ const App = {
     addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
-      const map = { t: 'time', w: 'weather', n: 'street', r: 'random', enter: 'random', '+': 'zin', '=': 'zin', '-': 'zout', '_': 'zout', ' ': 'pause', p: 'pause', f: 'full', h: 'hide' };
+      const map = { t: 'time', w: 'weather', n: 'street', r: 'random', enter: 'random', l: 'live', '+': 'zin', '=': 'zin', '-': 'zout', '_': 'zout', ' ': 'pause', p: 'pause', f: 'full', h: 'hide' };
       const a = map[k];
       if (!a) return;
       e.preventDefault();
@@ -5081,8 +5170,27 @@ const App = {
   },
   cycleTime() {
     const cur = this.world.T.time;
+    this.setLive(false); // choosing a time by hand leaves live mode
     this.over.time = TIMES[(TIMES.indexOf(cur) + 1) % TIMES.length];
     this.transition(() => this.make(this.world.seed));
+  },
+  setLive(on) {
+    this.live = on;
+    try { localStorage.setItem('silentcity.live', on ? '1' : '0'); } catch (e) { /* private mode */ }
+    this.syncMenu();
+  },
+  toggleLive() {
+    this.setLive(!this.live);
+    if (this.live && this.world.T.time !== liveTime()) { this.over.time = liveTime(); this.transition(() => this.make(this.world.seed)); }
+  },
+  tickLive() {
+    if (!this.world) return;
+    if (this.live) {
+      const lt = liveTime();
+      if (lt !== this.world.T.time && !this.busy) { this.over.time = lt; this.transition(() => this.make(this.world.seed)); }
+    }
+    const el = document.getElementById('vLive'), d = new Date();
+    if (el) el.textContent = this.live ? 'live ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) : 'live';
   },
   cycleWeather() {
     const cur = this.world.T.weather;
@@ -5093,7 +5201,7 @@ const App = {
     this.over = { time: this.world.T.time, weather: this.world.T.weather };
     this.transition(() => this.make(this.newSeed()));
   },
-  randomAll() { this.over = {}; this.transition(() => this.make(this.newSeed())); },
+  randomAll() { this.over = this.live ? { time: liveTime() } : {}; this.transition(() => this.make(this.newSeed())); },
   // zoom moves the cell size in whole device pixels, so every step is visible
   cellSize(step) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2), vw = innerWidth, vh = innerHeight;
@@ -5131,6 +5239,8 @@ const App = {
     $('vPause').textContent = this.paused ? 'play' : 'pause';
     $('vFull').textContent = this.isFull() ? 'exit fullscreen' : 'fullscreen';
     $('seed').textContent = '#' + this.world.seed.toString(36);
+    $('mLive').classList.toggle('on', !!this.live);
+    this.tickLive();
   },
   make(seed) {
     const vw = innerWidth, vh = innerHeight;
@@ -5141,6 +5251,8 @@ const App = {
     this.canvas.style.width = vw + 'px'; this.canvas.style.height = vh + 'px';
     const t0 = performance.now();
     this.world = new World(cols, rows, seed, this.over);
+    const T = this.world.T;
+    this.r.glowK = T.glowK; this.r.grade = T.grade || [1, 0, 0, 0]; this.r.emK = T.emK;
     // warm up a few seconds so the street is alive from the first frame
     for (let i = 0; i < 40; i++) this.world.update(1 / 20);
     this.world.render(this.world.t, 0);

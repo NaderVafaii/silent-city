@@ -287,7 +287,11 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D uAtlas, uGlyph, uFg, uBg, uGlow, uGlow2;
 uniform vec2 uGrid, uCell, uAtlasPx, uView, uOff;
-uniform float uMode, uGlowK, uTime;
+uniform float uMode, uGlowK, uTime, uEmK;
+uniform vec4 uGrade;
+// daylight grade: dim colours get brighter and pick up some sky light,
+// glowing ones keep their colour
+vec3 grade(vec4 c){ return mix(c.rgb*uGrade.x + uGrade.yzw, c.rgb, smoothstep(0.06, 0.3, c.a)); }
 void cellSample(vec2 px, out vec3 col, out vec3 em){
   vec2 cell = floor(px / uCell);
   vec2 local = px - cell*uCell;
@@ -298,8 +302,8 @@ void cellSample(vec2 px, out vec3 col, out vec3 em){
   float a = texture2D(uAtlas, (slot*uCell + local) / uAtlasPx).a;
   vec4 fg = texture2D(uFg, tc);
   vec4 bg = texture2D(uBg, tc);
-  col = mix(bg.rgb, fg.rgb, a);
-  em = bg.rgb*bg.a + fg.rgb*(fg.a*a);
+  col = min(mix(grade(bg), grade(fg), a), vec3(1.0));
+  em = (bg.rgb*bg.a + fg.rgb*(fg.a*a))*uEmK;
 }
 void main(){
   vec2 px = vec2(vUv.x*uView.x, (1.0-vUv.y)*uView.y) + uOff;
@@ -350,7 +354,7 @@ class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
     this.tAtlas = this.tex(); this.tGlyph = this.tex(); this.tFg = this.tex(); this.tBg = this.tex();
     this.fbos = [];
-    this.glowK = 1.0;
+    this.glowK = 1.0; this.grade = [1, 0, 0, 0]; this.emK = 1;
   }
   program(vs, fs) {
     const gl = this.gl;
@@ -445,6 +449,8 @@ class Renderer {
     gl.uniform2f(P.u.uOff, this.offX, this.offY);
     gl.uniform1f(P.u.uTime, time);
     gl.uniform1f(P.u.uGlowK, this.glowK);
+    gl.uniform1f(P.u.uEmK, this.emK);
+    gl.uniform4f(P.u.uGrade, this.grade[0], this.grade[1], this.grade[2], this.grade[3]);
     // 1) emissive pass at half resolution
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fE.f);
     gl.viewport(0, 0, this.fE.w, this.fE.h);

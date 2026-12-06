@@ -19,7 +19,7 @@
 
   /* ---- menu: plain text like a terminal HUD; every item is clickable ---- */
   #menu { position: fixed; left: 14px; bottom: 10px; z-index: 5; font: 500 clamp(11.5px, .66vw, 14px)/1.55 "JetBrains Mono", ui-monospace, Menlo, monospace;
-    color: #9aa0b4; letter-spacing: .04em; text-shadow: 0 0 6px #000, 0 0 2px #000, 0 0 1px #000; user-select: none; -webkit-user-select: none;
+    color: #9aa0b4; letter-spacing: .04em; text-shadow: 0 0 6px #000, 0 0 3px #000, 0 0 1px #000, 0 0 1px #000; user-select: none; -webkit-user-select: none;
     transition: opacity .8s ease; }
   #menu.idle { opacity: 0; pointer-events: none; }
   #menu b { color: #e8e4ff; font-weight: 600; }
@@ -30,6 +30,10 @@
   #menu a:hover .k { color: #ffb0dc; }
   #menu a.hit { color: #ffd35f; }
   #menu .val { color: #d8dcf0; }
+  #menu .dot { display: none; color: #ff4d6d; }
+  #menu a.on .dot { display: inline; animation: beat 2s ease-in-out infinite; }
+  #menu a.on #vLive { color: #d8dcf0; }
+  @keyframes beat { 50% { opacity: .25; } }
   #menu .show-mini { display: none; }
   #menu.mini .full-only { display: none; }
   #menu.mini .show-mini { display: inline; }
@@ -42,6 +46,7 @@
   <div class="full-only"><b>SILENT CITY</b> · <a data-act="time" title="change the time of day"><span class="k">T</span> <span id="vTime" class="val"></span></a> · <a data-act="weather" title="change the weather"><span class="k">W</span> <span id="vWx" class="val"></span></a> · <span id="seed" class="dim"></span></div>
   <div class="full-only">
     <a data-act="random" title="randomize everything"><span class="k">R</span> random</a> ·
+    <a data-act="live" id="mLive" title="follow the real clock: day, dusk, night and late night come at their real times"><span class="k">L</span> <span class="dot">●</span> <span id="vLive">live</span></a> ·
     <a data-act="street" title="new street, same time and weather"><span class="k">N</span> new street</a> ·
     <a data-act="zout" title="zoom out"><span class="k">−</span></a> <span id="vZoom" class="dim"></span> <a data-act="zin" title="zoom in"><span class="k">+</span></a> zoom ·
     <a data-act="pause" title="pause / play"><span class="k">space</span> <span id="vPause">pause</span></a> ·

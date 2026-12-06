@@ -22,20 +22,35 @@ function makeLayout(W, H) {
   return L;
 }
 
-const TIMES = ['dusk', 'night', 'late'];
+const TIMES = ['day', 'dusk', 'night', 'late'];
+
+// daylight: the renderer multiplies every non-glowing colour by gain and adds
+// a little sky light (T.grade). Colours drawn for the sky and the hazy far
+// skyline are given in their final look and divided back here, so they come
+// out exactly as written.
+function preC(T, c) {
+  if (!T.grade) return c;
+  const [gn, lr, lg, lb] = T.grade;
+  const f = (v, l) => clamp(Math.round((v - l * 255) / gn), 0, 255);
+  return C(f(cR(c), lr), f(cG(c), lg), f(cB(c), lb), cE(c));
+}
+const hxD = (T, h, e = 0) => preC(T, hx(h, e));
 const WEATHERS = ['clear', 'rain', 'snow', 'sakura'];
 function makeTheme(over = {}) {
   const T = {};
   // every random draw happens up front, so overriding time or weather leaves
   // the rest of the city exactly as it was
-  const time = wpick([[2, 'dusk'], [6, 'night'], [2, 'late']]);
+  const time = wpick([[2.5, 'day'], [2, 'dusk'], [5, 'night'], [1.8, 'late']]);
   const weather = wpick([[52, 'clear'], [26, 'rain'], [9, 'snow'], [13, 'sakura']]);
   const rLate = R(), rWet = R(), rMoon = R(), moonPhase = rnd(0.15, 1), train = chance(0.5), tower = chance(0.35);
   T.time = over.time || time;
   T.weather = over.weather || weather;
   if (!over.time && T.weather === 'sakura' && T.time === 'late' && rLate < 0.5) T.time = 'night';
   T.wet = T.weather === 'rain' || (T.weather === 'clear' && rWet < 0.3);
-  T.moon = T.weather === 'clear' || T.weather === 'sakura' ? rMoon < 0.75 : false;
+  const day = T.time === 'day';
+  T.grade = day ? [2.0, 10 / 255, 12 / 255, 17 / 255] : null;
+  T.moon = !day && (T.weather === 'clear' || T.weather === 'sakura') ? rMoon < 0.75 : false;
+  T.sun = day && (T.weather === 'clear' || T.weather === 'sakura') && rMoon < 0.8;
   T.moonPhase = moonPhase;
   T.train = train;
   T.tower = tower;
@@ -45,12 +60,24 @@ function makeTheme(over = {}) {
     night: ['#03040b', '#070a1c', '#110f2c', '#241638', '#4a2346'],
     late: ['#010207', '#040612', '#090a1e', '#13112a', '#291a33'],
   };
-  T.sky = skies[T.time].map((h) => hx(h));
-  if (T.weather === 'rain') T.sky = ['#07080d', '#0d0f17', '#161722', '#24212f', '#3a2c3c'].map((h) => hx(h));
-  if (T.weather === 'snow') T.sky = ['#0b0d16', '#141826', '#1f2336', '#2f3248', '#4b4560'].map((h) => hx(h));
-  T.dark = T.time === 'dusk' ? 0.85 : T.time === 'night' ? 0.62 : 0.5;  // ambient light on materials
-  T.crowd = T.time === 'late' ? 0.45 : T.time === 'dusk' ? 1.0 : 0.85;
-  T.closed = T.time === 'late' ? 0.3 : 0.06;  // share of shops with shutters down
+  if (day) {
+    const ds = {
+      clear: ['#2e6cc0', '#4d8ad6', '#7cb0e6', '#abcfee', '#d8e8f2'],
+      sakura: ['#4a86d0', '#6fa3de', '#9dc1ea', '#cadbf0', '#f2dde8'],
+      rain: ['#4e5662', '#5e6672', '#6e7682', '#7e8590', '#949aa2'],
+      snow: ['#8a929e', '#9ca3ae', '#aeb4be', '#c0c5cc', '#d6d9de'],
+    };
+    T.sky = ds[T.weather].map((h) => hxD(T, h));
+  } else {
+    T.sky = skies[T.time].map((h) => hx(h));
+    if (T.weather === 'rain') T.sky = ['#07080d', '#0d0f17', '#161722', '#24212f', '#3a2c3c'].map((h) => hx(h));
+    if (T.weather === 'snow') T.sky = ['#0b0d16', '#141826', '#1f2336', '#2f3248', '#4b4560'].map((h) => hx(h));
+  }
+  T.dark = day ? 0.9 : T.time === 'dusk' ? 0.85 : T.time === 'night' ? 0.62 : 0.5;  // ambient light on materials
+  T.crowd = T.time === 'late' ? 0.45 : T.time === 'dusk' || day ? 1.0 : 0.85;
+  T.closed = T.time === 'late' ? 0.3 : day ? 0.1 : 0.06;  // share of shops with shutters down
+  T.glowK = day ? 0.5 : T.time === 'dusk' ? 0.85 : 1;  // bloom strength
+  T.emK = day ? 0.45 : 1;  // how much glowing colours feed the bloom
   return T;
 }
 
@@ -82,7 +109,7 @@ function genSky(W) {
   }
   // stars (animated twinkle)
   W.stars = [];
-  const nStars = T.weather === 'clear' || T.weather === 'sakura' ? Math.floor(L.W * L.H / (T.time === 'dusk' ? 700 : 220)) : 0;
+  const nStars = T.time !== 'day' && (T.weather === 'clear' || T.weather === 'sakura') ? Math.floor(L.W * L.H / (T.time === 'dusk' ? 700 : 220)) : 0;
   for (let i = 0; i < nStars; i++) {
     const y = Math.floor(Math.pow(R(), 1.6) * (L.gTop - 10));
     W.stars.push({ x: irnd(0, L.W - 1), y, ch: wpick([[6, '.'], [3, '·'], [1, '+'], [1, '*'], [0.4, '✦']]), ph: rnd(0, 6.28), sp: rnd(0.5, 3), b: rnd(0.35, 1) });
@@ -93,9 +120,26 @@ function genSky(W) {
     W.moon = { x: mx, y: my };
     drawMoon(g, mx, my, T.moonPhase, T);
   }
+  // the sun, high up in a clear daytime sky
+  if (T.sun) {
+    const sx = irnd(Math.floor(L.W * 0.12), Math.floor(L.W * 0.88)), sy = irnd(3, Math.max(4, Math.floor(L.gTop * 0.25)));
+    W.sun = { x: sx, y: sy };
+    for (let y = -9; y <= 9; y++) for (let x = -22; x <= 22; x++) {
+      const d = Math.sqrt((x / 2.2) ** 2 + y * y);
+      if (d > 9 || !g.inb(sx + x, sy + y)) continue;
+      g.tintBg(sx + x, sy + y, hxD(T, '#fff6dc'), 0.55 * Math.pow(1 - d / 9, 1.6), 0);
+    }
+    const disc = hx('#fffdf2', 255);
+    for (let y = -2; y <= 2; y++) for (let x = -5; x <= 5; x++) {
+      const d = (x * x) / 25 + (y * y) / 5.3;
+      if (d > 1 || !g.inb(sx + x, sy + y)) continue;
+      const i = (sy + y) * g.w + sx + x;
+      g.ch[i] = G(y === -2 ? '▄' : y === 2 ? '▀' : '█'); g.fg[i] = disc; g.z[i] = Z_CLOUD;
+    }
+  }
   // clouds (animated drift)
   W.clouds = [];
-  const nC = T.weather === 'rain' ? 9 : T.weather === 'snow' ? 7 : irnd(1, 5);
+  const nC = T.weather === 'rain' ? 9 : T.weather === 'snow' ? 7 : T.time === 'day' ? irnd(3, 7) : irnd(1, 5);
   for (let i = 0; i < nC; i++) W.clouds.push(makeCloud(L, T, rnd(-0.3, 1.1) * L.W));
 }
 
@@ -136,7 +180,8 @@ function makeCloud(L, T, x) {
     const d = dx * dx + dy * dy * 1.5 + noise1(i * 0.3 + j * 5.1 + x) * 0.35;
     if (d < 0.75) cells.push([i, j, d < 0.25 ? '▓' : d < 0.5 ? '▒' : '░']);
   }
-  const base = T.time === 'dusk' ? hx('#7a5a86') : T.weather === 'rain' ? hx('#2a2a38') : hx('#2b2440');
+  const base = T.time === 'day' ? hxD(T, T.weather === 'rain' ? '#6a707a' : T.weather === 'snow' ? '#c4c8d0' : T.weather === 'sakura' ? '#f8f0f4' : '#f4f6fa')
+    : T.time === 'dusk' ? hx('#7a5a86') : T.weather === 'rain' ? hx('#2a2a38') : hx('#2b2440');
   return { x, y, w, h, cells, sp: rnd(0.4, 1.6) * (T.weather === 'rain' ? 1.6 : 1), col: base };
 }
 
@@ -178,7 +223,10 @@ function genSkyline(W) {
   W.avLights = [];
   const baseY = L.gTop + 2;
   const amb = T.time === 'dusk' ? 1.3 : 1;
-  const silh = [hx('#0c1024'), hx('#0e1228'), hx('#10142c'), hx('#121630')].map((c) => scaleC(c, amb));
+  const day = T.time === 'day', grey = T.weather === 'rain' || T.weather === 'snow';
+  // by day the far towers are hazy blue-grey shapes, lighter the further they are
+  const silh = day ? (grey ? ['#8a9099', '#868c96', '#7a818c', '#767d88'] : ['#9cb2cc', '#97adc8', '#8399b4', '#7f95b0']).map((h) => hxD(T, h))
+    : [hx('#0c1024'), hx('#0e1228'), hx('#10142c'), hx('#121630')].map((c) => scaleC(c, amb));
   // two depth rows of towers
   for (let layer = 0; layer < 2; layer++) {
     let x = -irnd(0, 20);
@@ -188,7 +236,8 @@ function genSkyline(W) {
       const h = irnd(Math.floor(hMax * 0.25), Math.floor(hMax));
       const top = Math.max(2, baseY - h);
       const col = layer === 0 ? silh[irnd(0, 1)] : silh[irnd(2, 3)];
-      const winC = pick([hx('#d8b46a', 30), hx('#b9c8e0', 25), hx('#e0a868', 30)]);
+      const winC0 = pick([hx('#d8b46a', 30), hx('#b9c8e0', 25), hx('#e0a868', 30)]);
+      const winC = day ? scaleC(col, 0.82, 0) : winC0;
       const style = irnd(0, 3);
       for (let y = top; y < baseY; y++) for (let i = 0; i < w; i++) {
         const xx = x + i; if (xx < 0 || xx >= L.W) continue;
@@ -202,7 +251,7 @@ function genSkyline(W) {
           else if (style === 1) { lit = (y - top) % 3 === 0 && hash1(xx + y * 3) > 0.1; ch = '-'; }
           else if (style === 2) { lit = (i % 3 === 1) && hash1(xx * 5 + y * 11) > 0.45; ch = ':'; }
           else lit = hash1(xx * 7 + y * 17) > 0.8;
-          if (lit) { g.ch[k] = G(ch); g.fg[k] = scaleC(winC, layer ? 0.7 : 0.55); }
+          if (lit) { g.ch[k] = G(ch); g.fg[k] = day ? winC : scaleC(winC, layer ? 0.7 : 0.55); }
         }
       }
       // crown details
@@ -228,7 +277,7 @@ function genSkyline(W) {
   if (T.tower) {
     const tx = irnd(Math.floor(L.W * 0.1), Math.floor(L.W * 0.9));
     const th = Math.floor(L.gTop * 0.85), ty = Math.max(1, baseY - th);
-    const red = hx('#c8452e', 45), white = hx('#d9d4cc', 40);
+    const red = day ? hxD(T, '#c8553e') : hx('#c8452e', 45), white = day ? hxD(T, '#e4e0d8') : hx('#d9d4cc', 40);
     for (let y = ty; y < baseY; y++) {
       const f = (y - ty) / th;
       const half = Math.max(0, Math.floor(1 + f * f * 9));
@@ -245,7 +294,7 @@ function genSkyline(W) {
       // observation decks
       if (Math.abs(f - 0.42) < 0.012 || Math.abs(f - 0.62) < 0.012) for (let i = -half - 1; i <= half + 1; i++) {
         const xx = tx + i; if (!g.inb(xx, y)) continue; const k = y * L.W + xx;
-        g.ch[k] = G('█'); g.fg[k] = hx('#e8c88a', 90); g.z[k] = Z_FAR + 1;
+        g.ch[k] = G('█'); g.fg[k] = day ? hxD(T, '#c8ccd4') : hx('#e8c88a', 90); g.z[k] = Z_FAR + 1;
       }
     }
     W.avLights.push({ x: tx, y: ty - 1, sp: 2, ph: 0 });

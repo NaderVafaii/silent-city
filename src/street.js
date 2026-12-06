@@ -185,7 +185,7 @@ function genPoles(W) {
       if (tr) { const tx = px + 2; g.text(tx, arms[1] + 2, '▗▄▖', pc); for (let j = 3; j < 6; j++) g.text(tx, arms[1] + j, '▐█▌', pc); g.text(tx, arms[1] + 6, '▝▀▘', pc); }
       if (lamp) {
         const ly = L.gTop + 2;
-        g.text(px - 3, ly, '━━━', pd); g.put(px - 4, ly, G('◖'), pc); g.put(px - 3, ly + 1, G('▀'), withE(lampC, 255));
+        g.text(px - 3, ly, '━━━', pd); g.put(px - 4, ly, G('◖'), pc); g.put(px - 3, ly + 1, G('▀'), T.time === 'day' ? scaleC(lampC, 0.5, 0) : withE(lampC, 255));
       }
       if (plate) { g.text(px - 1, gy - 9, plate.padEnd(4, ' ').slice(0, 4), hx('#ffffff', 20), hx('#1a3a8a')); }
       // yellow-black guard
@@ -250,7 +250,8 @@ function genTrees(W) {
         const d = (i * i) / (r * r) + (j * j) / ((r / 1.8) ** 2) + noise1(i * 0.6 + j * 2 + tx) * 0.35;
         if (d < 1) cells.push([i, j, d, hash1(i * 7 + j * 13 + tx)]);
       }
-      const leaf = sakura ? [hx('#ffb7d0', 40), hx('#ff9ac0', 30), hx('#ffd6e6', 50), hx('#e37aa4', 20)] : [hx('#3e7a3a'), hx('#4e8e44'), hx('#2e5a32'), hx('#62984a')];
+      const leaf = sakura ? (T.grade ? [hxD(T, '#f7a6c4'), hxD(T, '#ee8cb4'), hxD(T, '#ffcfe1'), hxD(T, '#d66c98')]
+        : [hx('#ffb7d0', 40), hx('#ff9ac0', 30), hx('#ffd6e6', 50), hx('#e37aa4', 20)]) : [hx('#3e7a3a'), hx('#4e8e44'), hx('#2e5a32'), hx('#62984a')];
       addProp(W, tx, gy, (g, t) => {
         for (let j = cy + 2; j <= gy; j++) { g.put(tx, j, G('▐'), hx('#3a2a20')); g.put(tx + 1, j, G('▌'), hx('#2a1c14')); }
         g.put(tx - 1, cy + 4, G('╲'), hx('#3a2a20')); g.put(tx + 2, cy + 3, G('╱'), hx('#3a2a20'));
@@ -294,7 +295,10 @@ function bakeAscii(W) {
 // bake shop light spilling onto the sidewalk + street lamp pools; per-column light
 function bakeLight(W) {
   const g = W.sg, L = W.L;
-  W.light = new Float32Array(L.W).fill(0.35);
+  const day = W.T.time === 'day';
+  // by day the sun lights everything evenly (the renderer brightens the rest)
+  W.light = new Float32Array(L.W).fill(day ? 0.12 : 0.35);
+  if (day) { for (const s of W.lightSpill) for (let x = s.x0; x < s.x1; x++) for (let y = L.walkTop; y <= L.walkBot - 2; y++) g.tintBg(x, y, s.c, 0.04 * s.k, 0); return; }
   const add = (x, k) => { if (x >= 0 && x < L.W) W.light[x] = Math.min(1.6, W.light[x] + k); };
   for (const s of W.lightSpill) {
     for (let x = s.x0 - 6; x < s.x1 + 6; x++) {

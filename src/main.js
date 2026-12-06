@@ -8,7 +8,7 @@ class World {
     R = mulberry32(seed);
     const L = this.L = makeLayout(cols, rows);
     const T = this.T = makeTheme(over);
-    T.beamK = T.time === 'dusk' ? 0.6 : 1;
+    T.beamK = T.time === 'day' ? 0 : T.time === 'dusk' ? 0.6 : 1;
     this.sg = new Grid(cols, rows); this.g = new Grid(cols, rows); this.dots = new Dots(this.g);
     for (const k of ['decor', 'props', 'fgProps', 'doors', 'ashtrays', 'vending', 'benches', 'touts', 'cooks', 'steamVents', 'smokeVents',
       'lightSpill', 'litWindows', 'lamps', 'busQueue', 'fx', 'people', 'vehicles', 'cyclists', 'dogs', 'buildings', 'avLights', 'adSlots']) this[k] = [];
@@ -324,6 +324,7 @@ class World {
     }
     const span = L.roadBot - L.roadTop + 3;
     const RAMP = ['.', ':', '¦', '|', '│'];
+    const dayK = this.T.time === 'day' ? 0.35 : 1; // daylight washes most of the reflection out
     for (let y = L.roadTop + 1; y <= L.roadBot; y++) {
       const d = y - L.roadTop;
       const fade = Math.pow(1 - d / span, 1.1);
@@ -335,7 +336,7 @@ class World {
         const n = noise1(x * 0.9 + y * 7.3 + t * 0.7) * 0.5 + noise1(y * 2.1 - t * 1.6 + x * 0.13) * 0.5;
         const k = fade * clamp(0.6 + n * 0.9, 0, 1.3);
         if (k <= 0.03) continue;
-        const lv = Math.min(1, w / 2.2) * k;
+        const lv = Math.min(1, w / 2.2) * k * dayK;
         if (lv < 0.025) continue;
         const cr = (cl[o] * 2 + cl[xl] + cl[xr]) * 0.25, cg = (cl[o + 1] * 2 + cl[xl + 1] + cl[xr + 1]) * 0.25, cb = (cl[o + 2] * 2 + cl[xl + 2] + cl[xr + 2]) * 0.25;
         const i = y * W_ + x;
@@ -498,7 +499,21 @@ class Weather {
 // ============================================================================
 //  app: canvas, sizing, loop, input
 // ============================================================================
-const TIME_LABEL = { dusk: ['黄昏', 'dusk'], night: ['夜', 'night'], late: ['深夜', 'late night'] };
+// live mode: the time of day follows the real local clock. Sunrise and sunset
+// move with the season (about 6:40 / 16:30 in December, 4:30 / 19:00 in June).
+function liveTime(d = new Date()) {
+  const doy = (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 864e5;
+  const sunset = 17.8 + 1.2 * Math.cos((doy - 172) / 365.25 * 2 * Math.PI), sunrise = 24 - sunset - 0.8;
+  const h = d.getHours() + d.getMinutes() / 60;
+  if (h >= sunrise + 0.6 && h < sunset - 0.6) return 'day';
+  if (h >= sunrise - 0.6 && h < sunrise + 0.6) return 'dusk'; // dawn
+  if (h >= sunset - 0.6 && h < sunset + 0.7) return 'dusk';
+  if (h >= sunset + 0.7) return 'night';
+  return 'late'; // after midnight
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+
+const TIME_LABEL = { day: ['昼', 'day'], dusk: ['黄昏', 'dusk'], night: ['夜', 'night'], late: ['深夜', 'late night'] };
 const WX_LABEL = { clear: ['晴れ', 'clear'], rain: ['雨', 'rain'], snow: ['雪', 'snow'], sakura: ['桜', 'sakura'] };
 const App = {
   zoomStep: 0, paused: false, over: {},
@@ -510,11 +525,16 @@ const App = {
     this.fixedSeed = params.get('seed');
     if (TIMES.includes(params.get('time'))) this.over.time = params.get('time');
     if (WEATHERS.includes(params.get('weather'))) this.over.weather = params.get('weather');
+    let stored = null; try { stored = localStorage.getItem('silentcity.live'); } catch (e) { /* private mode */ }
+    this.live = params.get('live') !== null ? params.get('live') !== '0' : !this.over.time && stored === '1';
+    if (this.live) this.over.time = liveTime();
+    // in live mode, check the clock and move to the next part of the day when it comes
+    setInterval(() => this.tickLive(), 1000);
     this.make(this.fixedSeed ? hashStr(this.fixedSeed) : this.newSeed());
     addEventListener('resize', () => { clearTimeout(this.rt); this.rt = setTimeout(() => this.make(this.world.seed), 250); });
     // every action works with the mouse (menu buttons) and the keyboard
     const act = {
-      time: () => this.cycleTime(), weather: () => this.cycleWeather(), street: () => this.newStreet(), random: () => this.randomAll(),
+      time: () => this.cycleTime(), weather: () => this.cycleWeather(), street: () => this.newStreet(), random: () => this.randomAll(), live: () => this.toggleLive(),
       zin: () => this.zoomBy(1), zout: () => this.zoomBy(-1), pause: () => this.togglePause(), full: () => this.toggleFull(), hide: () => this.toggleMenu(),
     };
     this.act = act;
@@ -526,7 +546,7 @@ const App = {
     addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
-      const map = { t: 'time', w: 'weather', n: 'street', r: 'random', enter: 'random', '+': 'zin', '=': 'zin', '-': 'zout', '_': 'zout', ' ': 'pause', p: 'pause', f: 'full', h: 'hide' };
+      const map = { t: 'time', w: 'weather', n: 'street', r: 'random', enter: 'random', l: 'live', '+': 'zin', '=': 'zin', '-': 'zout', '_': 'zout', ' ': 'pause', p: 'pause', f: 'full', h: 'hide' };
       const a = map[k];
       if (!a) return;
       e.preventDefault();
@@ -547,8 +567,27 @@ const App = {
   },
   cycleTime() {
     const cur = this.world.T.time;
+    this.setLive(false); // choosing a time by hand leaves live mode
     this.over.time = TIMES[(TIMES.indexOf(cur) + 1) % TIMES.length];
     this.transition(() => this.make(this.world.seed));
+  },
+  setLive(on) {
+    this.live = on;
+    try { localStorage.setItem('silentcity.live', on ? '1' : '0'); } catch (e) { /* private mode */ }
+    this.syncMenu();
+  },
+  toggleLive() {
+    this.setLive(!this.live);
+    if (this.live && this.world.T.time !== liveTime()) { this.over.time = liveTime(); this.transition(() => this.make(this.world.seed)); }
+  },
+  tickLive() {
+    if (!this.world) return;
+    if (this.live) {
+      const lt = liveTime();
+      if (lt !== this.world.T.time && !this.busy) { this.over.time = lt; this.transition(() => this.make(this.world.seed)); }
+    }
+    const el = document.getElementById('vLive'), d = new Date();
+    if (el) el.textContent = this.live ? 'live ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) : 'live';
   },
   cycleWeather() {
     const cur = this.world.T.weather;
@@ -559,7 +598,7 @@ const App = {
     this.over = { time: this.world.T.time, weather: this.world.T.weather };
     this.transition(() => this.make(this.newSeed()));
   },
-  randomAll() { this.over = {}; this.transition(() => this.make(this.newSeed())); },
+  randomAll() { this.over = this.live ? { time: liveTime() } : {}; this.transition(() => this.make(this.newSeed())); },
   // zoom moves the cell size in whole device pixels, so every step is visible
   cellSize(step) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2), vw = innerWidth, vh = innerHeight;
@@ -597,6 +636,8 @@ const App = {
     $('vPause').textContent = this.paused ? 'play' : 'pause';
     $('vFull').textContent = this.isFull() ? 'exit fullscreen' : 'fullscreen';
     $('seed').textContent = '#' + this.world.seed.toString(36);
+    $('mLive').classList.toggle('on', !!this.live);
+    this.tickLive();
   },
   make(seed) {
     const vw = innerWidth, vh = innerHeight;
@@ -607,6 +648,8 @@ const App = {
     this.canvas.style.width = vw + 'px'; this.canvas.style.height = vh + 'px';
     const t0 = performance.now();
     this.world = new World(cols, rows, seed, this.over);
+    const T = this.world.T;
+    this.r.glowK = T.glowK; this.r.grade = T.grade || [1, 0, 0, 0]; this.r.emK = T.emK;
     // warm up a few seconds so the street is alive from the first frame
     for (let i = 0; i < 40; i++) this.world.update(1 / 20);
     this.world.render(this.world.t, 0);
