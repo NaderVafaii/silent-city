@@ -19,6 +19,10 @@ function hashStr(s) {
 
 // R is swapped: seeded while the city is generated, Math.random afterwards
 let R = Math.random;
+// reseed R for one part of the city, so that changing one thing (time of day,
+// weather) does not ripple through and change everything generated after it
+function subSeed(W, key) { R = mulberry32((W.seed ^ hashStr(String(key))) >>> 0); }
+function withRng(rng, fn) { const o = R; R = rng; try { return fn(); } finally { R = o; } }
 const rnd = (a = 1, b) => (b === undefined ? R() * a : a + R() * (b - a));
 const irnd = (a, b) => Math.floor(a + R() * (b - a + 1));
 const pick = (arr) => arr[Math.floor(R() * arr.length)];

@@ -3,28 +3,30 @@
 // ============================================================================
 
 class World {
-  constructor(cols, rows, seed) {
+  constructor(cols, rows, seed, over = {}) {
     this.seed = seed;
     R = mulberry32(seed);
     const L = this.L = makeLayout(cols, rows);
-    const T = this.T = makeTheme();
+    const T = this.T = makeTheme(over);
     T.beamK = T.time === 'dusk' ? 0.6 : 1;
     this.sg = new Grid(cols, rows); this.g = new Grid(cols, rows); this.dots = new Dots(this.g);
     for (const k of ['decor', 'props', 'fgProps', 'doors', 'ashtrays', 'vending', 'benches', 'touts', 'cooks', 'steamVents', 'smokeVents',
       'lightSpill', 'litWindows', 'lamps', 'busQueue', 'fx', 'people', 'vehicles', 'cyclists', 'dogs', 'buildings', 'avLights']) this[k] = [];
-    genSky(this);
-    genSkyline(this);
-    if (T.train) genViaduct(this);
-    genCity(this);
-    genGround(this);
-    genPoles(this);
-    genTrees(this);
-    genSignals(this);
-    genBusStop(this);
-    bakeLight(this);
-    bakeAscii(this);
-    this.decor.push(new WindowLife(this));
-    this.weather = new Weather(this);
+    const S = (k) => subSeed(this, k);
+    S('sky'); genSky(this);
+    S('skyline'); genSkyline(this);
+    S('viaduct'); if (T.train) genViaduct(this);
+    S('city'); genCity(this);
+    S('podspace'); genPodspace(this);
+    S('ground'); genGround(this);
+    S('poles'); genPoles(this);
+    S('trees'); genTrees(this);
+    S('signals'); genSignals(this);
+    S('bus'); genBusStop(this);
+    S('light'); bakeLight(this);
+    S('ascii'); bakeAscii(this);
+    S('life'); this.decor.push(new WindowLife(this));
+    S('weather'); this.weather = new Weather(this);
     // runtime randomness from here on (people, cars)
     R = Math.random;
     this.signal = makeSignal();
@@ -128,7 +130,10 @@ class World {
 
   spawnVehicle(lane, init) {
     const T = this.T;
-    let kind = wpick([[10, 'sedan'], [6, 'kei'], [5, 'hatch'], [5, 'taxi'], [3, 'van'], [1.5, 'sports'], [1.2, 'truck'], [0.6, 'police'], [3, 'scooter']]);
+    let kind = wpick([[10, 'sedan'], [6, 'kei'], [5, 'hatch'], [5, 'taxi'], [3, 'van'], [1.5, 'sports'], [1.2, 'truck'], [0.6, 'police'], [4.5, 'moto'],
+      [0.35, 'ambulance'], [0.22, 'fire'], [T.time === 'dusk' ? 0.2 : 0.45, 'limo']]);
+    // only one emergency vehicle on the street at a time
+    if ((kind === 'ambulance' || kind === 'fire') && this.vehicles.some((o) => o.kind === 'ambulance' || o.kind === 'fire')) kind = 'sedan';
     if (T.time === 'late') kind = wpick([[4, 'taxi'], [3, kind]]);
     const v = new Vehicle(this, lane, kind);
     if (!init) {
@@ -277,7 +282,7 @@ class World {
     for (const d of this.decor) d.draw(g, t, dt);
     drawWires(this, g, t);
     if (this.T.wet) this.drawReflections(g, t);
-    for (const v of this.vehicles) if (v.kind !== 'scooter' || true) v.drawBeam(g, t);
+    for (const v of this.vehicles) v.drawBeam(g, t);
     // depth-sorted entities
     const ents = [];
     for (const p of this.props) ents.push([p.y, 0, p]);
@@ -493,47 +498,119 @@ class Weather {
 // ============================================================================
 //  app: canvas, sizing, loop, input
 // ============================================================================
+const TIME_LABEL = { dusk: ['黄昏', 'dusk'], night: ['夜', 'night'], late: ['深夜', 'late night'] };
+const WX_LABEL = { clear: ['晴れ', 'clear'], rain: ['雨', 'rain'], snow: ['雪', 'snow'], sakura: ['桜', 'sakura'] };
 const App = {
-  zoom: 1, paused: false,
+  zoomStep: 0, paused: false, over: {},
   init() {
     this.canvas = document.getElementById('c');
     try { this.r = new Renderer(this.canvas); }
     catch (e) { document.getElementById('err').style.display = 'block'; console.error(e); return; }
     const params = new URLSearchParams(location.search);
     this.fixedSeed = params.get('seed');
-    this.make(this.fixedSeed ? hashStr(this.fixedSeed) : (Math.random() * 2 ** 32) >>> 0);
+    if (TIMES.includes(params.get('time'))) this.over.time = params.get('time');
+    if (WEATHERS.includes(params.get('weather'))) this.over.weather = params.get('weather');
+    this.make(this.fixedSeed ? hashStr(this.fixedSeed) : this.newSeed());
     addEventListener('resize', () => { clearTimeout(this.rt); this.rt = setTimeout(() => this.make(this.world.seed), 250); });
-    this.canvas.addEventListener('click', () => this.make((Math.random() * 2 ** 32) >>> 0));
+    // every action works with the mouse (menu buttons) and the keyboard
+    const act = {
+      time: () => this.cycleTime(), weather: () => this.cycleWeather(), street: () => this.newStreet(), random: () => this.randomAll(),
+      zin: () => this.zoomBy(1), zout: () => this.zoomBy(-1), pause: () => this.togglePause(), full: () => this.toggleFull(), hide: () => this.toggleMenu(),
+    };
+    this.act = act;
+    for (const b of document.querySelectorAll('#menu [data-act]')) {
+      b.addEventListener('click', (e) => { e.stopPropagation(); act[b.dataset.act](); b.blur(); });
+    }
+    this.canvas.addEventListener('click', () => this.wake());
+    this.canvas.addEventListener('dblclick', () => act.full());
     addEventListener('keydown', (e) => {
-      if (e.key === ' ') { this.paused = !this.paused; e.preventDefault(); }
-      else if (e.key === 'r' || e.key === 'R' || e.key === 'Enter') this.make((Math.random() * 2 ** 32) >>> 0);
-      else if (e.key === '+' || e.key === '=') { this.zoom = Math.min(2.2, this.zoom * 1.15); this.make(this.world.seed); }
-      else if (e.key === '-' || e.key === '_') { this.zoom = Math.max(0.5, this.zoom / 1.15); this.make(this.world.seed); }
-      else if (e.key === 'f' || e.key === 'F') { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); }
-      else if (e.key === 'h' || e.key === 'H') document.getElementById('hud').classList.toggle('off');
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const map = { t: 'time', w: 'weather', n: 'street', r: 'random', enter: 'random', '+': 'zin', '=': 'zin', '-': 'zout', '_': 'zout', ' ': 'pause', p: 'pause', f: 'full', h: 'hide' };
+      const a = map[k];
+      if (!a) return;
+      e.preventDefault();
+      this.flash(a); act[a]();
     });
+    const fsEv = () => this.syncMenu();
+    document.addEventListener('fullscreenchange', fsEv); document.addEventListener('webkitfullscreenchange', fsEv);
     this.last = performance.now();
     requestAnimationFrame((ts) => this.frame(ts));
   },
+  newSeed() { return (Math.random() * 2 ** 32) >>> 0; },
+  // fade out, rebuild, fade in
+  transition(fn) {
+    if (this.busy) return;
+    this.busy = true;
+    this.canvas.classList.add('fade');
+    setTimeout(() => { fn(); this.canvas.classList.remove('fade'); this.busy = false; }, 280);
+  },
+  cycleTime() {
+    const cur = this.world.T.time;
+    this.over.time = TIMES[(TIMES.indexOf(cur) + 1) % TIMES.length];
+    this.transition(() => this.make(this.world.seed));
+  },
+  cycleWeather() {
+    const cur = this.world.T.weather;
+    this.over.weather = WEATHERS[(WEATHERS.indexOf(cur) + 1) % WEATHERS.length];
+    this.transition(() => this.make(this.world.seed));
+  },
+  newStreet() { // new shops & people, keep the time and weather
+    this.over = { time: this.world.T.time, weather: this.world.T.weather };
+    this.transition(() => this.make(this.newSeed()));
+  },
+  randomAll() { this.over = {}; this.transition(() => this.make(this.newSeed())); },
+  // zoom moves the cell size in whole device pixels, so every step is visible
+  cellSize(step) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), vw = innerWidth, vh = innerHeight;
+    const H = Math.round(vh * dpr), Wd = Math.round(vw * dpr);
+    const base = Math.max(5, Math.round(clamp(vh / 112, 6, 13) * dpr));
+    const lo = Math.max(4, Math.round(5 * dpr)), hi = Math.max(lo, Math.min(Math.floor(H / 70), Math.floor(Wd / 180 / 0.55)));
+    const chd = clamp(base + step * Math.max(1, Math.round(base * 0.1)), lo, hi);
+    return { chd, base, dpr, H, Wd };
+  },
+  zoomBy(d) {
+    const cur = this.cellSize(this.zoomStep).chd;
+    let s = this.zoomStep + d;
+    for (let i = 0; i < 6 && this.cellSize(s).chd === cur; i++) s += d; // skip steps that change nothing
+    if (this.cellSize(s).chd === cur) return;
+    this.zoomStep = s; this.make(this.world.seed);
+  },
+  togglePause() { this.paused = !this.paused; this.syncMenu(); },
+  isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); },
+  toggleFull() {
+    const d = document, el = d.documentElement;
+    if (!this.isFull()) (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+    else (d.exitFullscreen || d.webkitExitFullscreen || (() => {})).call(d);
+  },
+  toggleMenu() { document.getElementById('menu').classList.toggle('mini'); this.wake(); },
+  wake() { if (window.__wake) window.__wake(); },
+  flash(a) { for (const b of document.querySelectorAll(`#menu [data-act="${a}"]`)) { b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 220); } this.wake(); },
+  syncMenu() {
+    if (!this.world) return;
+    const T = this.world.T, $ = (id) => document.getElementById(id);
+    const tl = TIME_LABEL[T.time], wl = WX_LABEL[T.weather];
+    $('vTime').textContent = tl[0] + ' ' + tl[1];
+    $('vWx').textContent = wl[0] + ' ' + wl[1];
+    const cs = this.cellSize(this.zoomStep);
+    $('vZoom').textContent = Math.round(100 * cs.chd / cs.base) + '%';
+    $('vPause').textContent = this.paused ? 'play' : 'pause';
+    $('vFull').textContent = this.isFull() ? 'exit fullscreen' : 'fullscreen';
+    $('seed').textContent = '#' + this.world.seed.toString(36);
+  },
   make(seed) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const vw = innerWidth, vh = innerHeight;
-    let cellH = clamp(vh / 112, 6, 13) / this.zoom;
-    if (vw / (cellH * 0.55) < 180) cellH = Math.max(4.5, vw / 180 / 0.55);
-    if (vh / cellH < 78) cellH = vh / 78;
-    const chd = Math.max(5, Math.round(cellH * dpr)), cwd = Math.max(3, Math.round(chd * 0.55));
-    const W = Math.round(vw * dpr), H = Math.round(vh * dpr);
+    const { chd: chd0, H, Wd: W } = this.cellSize(this.zoomStep);
+    const chd = Math.max(5, chd0), cwd = Math.max(3, Math.round(chd * 0.55));
     const cols = Math.ceil(W / cwd), rows = Math.ceil(H / chd);
     this.r.setup(cols, rows, cwd, chd, W, H);
     this.canvas.style.width = vw + 'px'; this.canvas.style.height = vh + 'px';
     const t0 = performance.now();
-    this.world = new World(cols, rows, seed);
+    this.world = new World(cols, rows, seed, this.over);
     // warm up a few seconds so the street is alive from the first frame
     for (let i = 0; i < 40; i++) this.world.update(1 / 20);
-    const T = this.world.T;
-    const label = { dusk: '黄昏 dusk', night: '夜 night', late: '深夜 late night' }[T.time] + ' · ' + { clear: '晴れ clear', rain: '雨 rain', snow: '雪 snow', sakura: '桜 sakura' }[T.weather];
-    document.getElementById('cond').textContent = label;
-    document.getElementById('seed').textContent = '#' + seed.toString(36);
+    this.world.render(this.world.t, 0);
+    this.syncMenu();
     console.log(`street ${cols}x${rows}, gen ${(performance.now() - t0).toFixed(0)}ms`);
   },
   frame(ts) {

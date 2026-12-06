@@ -7,22 +7,32 @@ An animated ASCII street in Tokyo at night. You stand on one sidewalk and watch 
 Every page load builds a new street from scratch:
 
 - **Shops:** ramen, izakaya, konbini, arcade, karaoke, sushi, cafe, bar, pachinko, laundry, barber, takoyaki, florist and more. Also alleys, a shrine gate, parking lots and vending-machine corners.
-- **Signs:** in English and Japanese. Some are plain, some are lit boxes. Others are neon tubes that flicker, blink or cycle colours, LED screens, tickers and bulb borders.
+- **Signs:** in English and Japanese. Some are plain, some are lit boxes. Others are neon tubes that flicker, blink or cycle colours, LED screens, tickers and bulb borders. One big sky-blue **podspace** sign with its box logo shows up somewhere new on every street.
 - **People:** walk, wait at the light, cross the street, smoke, eat, drink, listen to music, look at their phones, hail taxis and take the bus. There are kids, school groups, families, dogs, buskers, touts and tourists. Each person is built from many random parts (hair, hats, glasses, masks, clothes, bags, what they carry), so repeats are rare.
-- **Traffic:** cars, taxis (空車/賃走), buses, trucks, scooters, police cars and cyclists. They obey the traffic lights.
+- **Traffic:** cars, taxis (空車/賃走), buses, trucks, limousines, police cars, ambulances and fire engines (with sirens and flashing lights), and cyclists. There are seven kinds of motorcycle: sport, naked, cruiser, scooter, cub, vespa and maxi-scooter, some carrying a passenger or a delivery box. Vehicles obey the traffic lights.
 - **Conditions:** dusk, night or late night, with clear sky, rain (the wet road reflects the neon), snow or sakura. Sometimes a train goes by on the viaduct.
 
 ## Controls
 
-| key | |
-|---|---|
-| click / `R` / `Enter` | new street |
-| `space` | pause |
-| `+` / `-` | zoom (detail) |
-| `F` | fullscreen |
-| `H` | hide the HUD |
+Everything works with the mouse as well as the keyboard. The text menu in the bottom-left corner is clickable. It fades out when the mouse rests and comes back as soon as the mouse moves.
 
-Add `?seed=anything` to the URL to get the same street every time. For example, `?seed=tokyo` always gives the same layout. The HUD shows the current seed.
+| click in the menu | key | what it does |
+|---|---|---|
+| `T 夜 night` | `T` | change the time of day (dusk → night → late night) |
+| `W 雨 rain` | `W` | change the weather (clear → rain → snow → sakura) |
+| `R random` | `R` / `Enter` | randomize everything |
+| `N new street` | `N` | a new street, keeping the time and weather |
+| `−` / `+` | `-` / `+` | zoom |
+| `space pause` | `Space` | pause / play |
+| `F fullscreen` | `F` | fullscreen (double-clicking the street also works) |
+| `H hide` | `H` | hide the menu |
+
+Changing the time or the weather keeps the same street, with the same shops in the same places.
+
+You can also put the settings in the URL:
+- `?seed=anything` gives the same street every time, for example `?seed=tokyo`.
+- `&time=dusk|night|late` sets the time of day.
+- `&weather=clear|rain|snow|sakura` sets the weather.
 
 ## How it works
 

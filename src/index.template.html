@@ -10,23 +10,46 @@
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+JP:wght@500;700&display=block" rel="stylesheet">
 <style>
   html, body { margin: 0; height: 100%; background: #030307; overflow: hidden; }
-  #c { position: fixed; inset: 0; display: block; cursor: pointer; image-rendering: pixelated; }
-  #hud { position: fixed; left: 14px; bottom: 10px; font: 500 11px/1.5 "JetBrains Mono", monospace; color: #9aa0b4; letter-spacing: .04em;
-    text-shadow: 0 0 6px #000, 0 0 2px #000; pointer-events: none; opacity: 0; transition: opacity 1.2s; user-select: none; }
-  #hud b { color: #e8e4ff; font-weight: 600; }
-  #hud .k { color: #ff6fbf; }
-  #hud.show { opacity: .9; }
-  #hud.off { display: none; }
+  #c { position: fixed; inset: 0; display: block; image-rendering: pixelated; transition: opacity .28s ease; }
+  #c.fade { opacity: 0; }
+  body.idle, body.idle * { cursor: none !important; }
   #err { display: none; position: fixed; inset: 0; color: #ccc; font: 14px monospace; padding: 40px; }
   #boot { position: fixed; inset: 0; display: grid; place-items: center; color: #ff4fb0; font: 600 14px "JetBrains Mono", monospace; letter-spacing: .3em;
     text-shadow: 0 0 12px #ff4fb0; transition: opacity .8s; pointer-events: none; }
+
+  /* ---- menu: plain text like a terminal HUD; every item is clickable ---- */
+  #menu { position: fixed; left: 14px; bottom: 10px; z-index: 5; font: 500 clamp(11.5px, .66vw, 14px)/1.55 "JetBrains Mono", ui-monospace, Menlo, monospace;
+    color: #9aa0b4; letter-spacing: .04em; text-shadow: 0 0 6px #000, 0 0 2px #000, 0 0 1px #000; user-select: none; -webkit-user-select: none;
+    transition: opacity .8s ease; }
+  #menu.idle { opacity: 0; pointer-events: none; }
+  #menu b { color: #e8e4ff; font-weight: 600; }
+  #menu .k { color: #ff6fbf; }
+  #menu .dim { color: #6c7088; }
+  #menu a { color: inherit; text-decoration: none; cursor: pointer; padding: 3px 1px; border-radius: 3px; transition: color .15s, text-shadow .15s; }
+  #menu a:hover { color: #fff; text-shadow: 0 0 8px rgba(255,111,191,.75), 0 0 2px #000; }
+  #menu a:hover .k { color: #ffb0dc; }
+  #menu a.hit { color: #ffd35f; }
+  #menu .val { color: #d8dcf0; }
+  #menu .show-mini { display: none; }
+  #menu.mini .full-only { display: none; }
+  #menu.mini .show-mini { display: inline; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="boot">SILENT CITY · 東京</div>
-<div id="hud"><b>SILENT CITY</b> · <span id="cond"></span> · <span id="seed"></span><br>
-  <span class="k">click</span> new street · <span class="k">space</span> pause · <span class="k">F</span> fullscreen · <span class="k">+ / −</span> density · <span class="k">H</span> hide</div>
+<div id="menu">
+  <div class="full-only"><b>SILENT CITY</b> · <a data-act="time" title="change the time of day"><span class="k">T</span> <span id="vTime" class="val"></span></a> · <a data-act="weather" title="change the weather"><span class="k">W</span> <span id="vWx" class="val"></span></a> · <span id="seed" class="dim"></span></div>
+  <div class="full-only">
+    <a data-act="random" title="randomize everything"><span class="k">R</span> random</a> ·
+    <a data-act="street" title="new street, same time and weather"><span class="k">N</span> new street</a> ·
+    <a data-act="zout" title="zoom out"><span class="k">−</span></a> <span id="vZoom" class="dim"></span> <a data-act="zin" title="zoom in"><span class="k">+</span></a> zoom ·
+    <a data-act="pause" title="pause / play"><span class="k">space</span> <span id="vPause">pause</span></a> ·
+    <a data-act="full" title="fullscreen (double-click works too)"><span class="k">F</span> <span id="vFull">fullscreen</span></a> ·
+    <a data-act="hide" title="hide the menu"><span class="k">H</span> hide</a>
+  </div>
+  <a data-act="hide" class="show-mini" title="show the menu"><span class="k">H</span> menu</a>
+</div>
 <div id="err">This needs WebGL. Please open it in a recent Chrome, Edge, Firefox or Safari.</div>
 <script>
 /*__SCRIPTS__*/
@@ -44,10 +67,20 @@
   } catch (e) { /* offline: fall back to system fonts */ }
   App.init();
   const boot = document.getElementById('boot'); boot.style.opacity = 0; setTimeout(() => boot.remove(), 900);
-  const hud = document.getElementById('hud');
-  hud.classList.add('show');
-  let hideT = setTimeout(() => hud.classList.remove('show'), 7000);
-  addEventListener('mousemove', () => { hud.classList.add('show'); clearTimeout(hideT); hideT = setTimeout(() => hud.classList.remove('show'), 3000); });
+  // the menu fades away when the mouse rests, and comes back on any movement
+  const menu = document.getElementById('menu');
+  let idleT;
+  const sleep = () => {
+    if (menu.matches(':hover')) { idleT = setTimeout(sleep, 1500); return; }
+    menu.classList.add('idle'); document.body.classList.add('idle');
+  };
+  window.__wake = (ms = 3500) => {
+    menu.classList.remove('idle'); document.body.classList.remove('idle');
+    clearTimeout(idleT); idleT = setTimeout(sleep, typeof ms === 'number' ? ms : 3500);
+  };
+  addEventListener('mousemove', () => window.__wake());
+  addEventListener('pointerdown', () => window.__wake());
+  window.__wake(8000);
 })();
 </script>
 </body>

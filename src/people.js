@@ -53,7 +53,59 @@ function makeLook(kind, T) {
   lk.packC = hx(pick(['#202020', '#c02020', '#2050a0', '#e0e0e0', '#3a5a3a', '#d0a040', '#8a3060']));
   lk.h = kind === 'child' ? 7 : kind === 'elder' ? 9 : irnd(9, 11) - (lk.fem && chance(0.5) ? 1 : 0);
   if (lk.h > 10 && kind === 'adult') lk.h = chance(0.5) ? 10 : 11;
+  // small details for everyone
+  lk.belt = (lk.bottom === 'pants' || lk.bottom === 'long' || lk.bottom === 'shorts') && chance(0.45) ? hx(pick(['#2a1a10', '#101010', '#6a4a2a', '#c0a060'])) : null;
+  lk.beard = !lk.fem && kind !== 'child' && chance(kind === 'elder' ? 0.3 : 0.14);
+  lk.scarf = kind !== 'child' && chance(T.weather === 'snow' ? 0.5 : T.time === 'late' ? 0.12 : 0.06) ? hx(pick(['#c02030', '#e0d0b0', '#2a4a8a', '#3a3a3a', '#d0a040', '#7a2a4a', '#f0f0f0'])) : null;
+  lk.lips = lk.fem && kind === 'adult' && chance(0.45) ? hx(pick(['#c8283c', '#d84a6a', '#b01830', '#e06a7a', '#a02848'])) : null;
+  if (lk.fem && kind === 'adult' && chance(0.42)) glamLook(lk, T);
   return lk;
+}
+
+// fashionable women: coordinated outfits, long glossy hair, lipstick, heels
+function glamLook(lk, T) {
+  lk.glam = true;
+  lk.hair = hx(wpick([[5, '#16100e'], [4, '#3a2418'], [2.5, '#6a3a20'], [1.6, '#b8884a'], [1.2, '#8a7464'], [0.7, '#e4d8bc'], [0.7, '#e890b0'], [0.6, '#b8a0e0'], [0.8, '#7a1a2a']]));
+  lk.hairHi = scaleC(lk.hair, 1.45, 0);
+  lk.hairStyle = wpick([[4, 'long'], [3, 'wavy'], [2, 'hime'], [1.4, 'pony'], [1.2, 'bun'], [1.6, 'bob']]);
+  lk.hat = wpick([[12, null], [1, 'beret'], [0.6, 'hat']]);
+  lk.mask = chance(0.06); lk.glasses = chance(0.1) ? '▪' : null;
+  lk.lips = hx(pick(['#d0283e', '#e04870', '#b81830', '#e87a88', '#c8304a']));
+  lk.heels = chance(0.7);
+  const outfit = wpick([[4, 'dress'], [2.5, 'trench'], [2, 'mini'], [1.6, 'office'], [1.5, 'street'], [0.6, 'yukata']]);
+  lk.outfit = outfit;
+  lk.pattern = null; lk.back = chance(0.35) ? 'shoulder' : null;
+  lk.packC = hx(pick(['#101010', '#7a1a20', '#e8d8c0', '#c8a060', '#f0f0f0', '#e090a8', '#3a2a20']));
+  if (outfit === 'dress') {
+    lk.top = 'dress'; lk.bottom = 'none'; lk.dressLen = wpick([[3, 'mini'], [3, 'midi'], [1.5, 'maxi']]);
+    lk.topC = hx(pick(['#101012', '#5a0c1e', '#b81428', '#0c4a38', '#1a2244', '#e8a0b4', '#f2eee6', '#d8bc94', '#6a3a8a', '#202a3a']));
+    lk.topC2 = scaleC(lk.topC, 1.35, 0);
+  } else if (outfit === 'trench') {
+    lk.top = 'coat'; lk.topC = hx(pick(['#c8a878', '#b89868', '#2a2a2e', '#8a6a4a', '#e8e0d0', '#5a1a24']));
+    lk.topC2 = scaleC(lk.topC, 0.7, 0); lk.belted = true;
+    lk.bottom = pick(['skirt', 'long']); lk.botC = hx(pick(['#101010', '#2a2a30', '#e8e0d0']));
+  } else if (outfit === 'mini') {
+    lk.top = pick(['jacket', 'tee']); lk.topC = hx(pick(['#101010', '#f0f0f0', '#e8a0b4', '#c8b8e8', '#3a3a3a', '#b81428', '#d8c8a8']));
+    lk.topC2 = hx(pick(['#f0f0f0', '#101010', '#c0a060']));
+    lk.bottom = 'skirt'; lk.botC = hx(pick(['#101010', '#3a2a50', '#e8e0d0', '#7a1a2a', '#2a3a5a', '#c8b090']));
+    lk.boots = chance(0.5);
+  } else if (outfit === 'office') {
+    lk.top = 'jacket'; lk.topC = hx(pick(['#1a1a20', '#2e2e36', '#e8e0d0', '#3a2a2a', '#1a2440']));
+    lk.topC2 = hx('#f0ece4'); lk.bottom = 'skirt'; lk.botC = lk.topC; lk.hairStyle = pick(['bun', 'pony', 'bob', 'long']);
+  } else if (outfit === 'street') {
+    lk.top = pick(['hoodie', 'tee', 'jacket']); lk.topC = hx(pick(['#f0f0f0', '#101010', '#e8a0b4', '#b8a8e8', '#a8d8c8', '#f0d060']));
+    lk.topC2 = hx(pick(['#101010', '#f0f0f0'])); lk.bottom = pick(['shorts', 'pants', 'skirt']); lk.botC = hx(pick(['#2a3a5a', '#101010', '#e8e0d0', '#5a6a7a']));
+    lk.heels = false; lk.hair = hx(pick(['#e890b0', '#b8a0e0', '#e4d8bc', '#16100e', '#a8d0e8'])); lk.hairHi = scaleC(lk.hair, 1.3, 0);
+    lk.phones = chance(0.4) ? 'over' : lk.phones;
+  } else {
+    lk.top = 'kimono'; lk.bottom = 'none'; lk.topC = hx(pick(['#1a2a5a', '#e8a0b4', '#f0f0f0', '#5a1a2a', '#2a5a4a'])); lk.topC2 = hx(pick(['#f0c040', '#e04060', '#f0f0f0', '#80c0f0']));
+    lk.hairStyle = pick(['bun', 'bun', 'hime']); lk.heels = false;
+  }
+  if (T.weather === 'snow' && outfit !== 'trench') { lk.top = 'coat'; lk.topC = hx(pick(['#f0ece4', '#c8a878', '#2a2a2e', '#e8a0b4', '#8a1a2a'])); lk.topC2 = scaleC(lk.topC, 0.75, 0); lk.scarf = hx(pick(['#f0f0f0', '#c02030', '#d8c8a8'])); lk.fur = chance(0.4); }
+  lk.legC = lk.bottom === 'pants' || lk.bottom === 'long' ? lk.legC : chance(0.45) ? hx(pick(['#141414', '#2a2020', '#3a3030'])) : lk.skin;
+  lk.shoes = lk.boots ? hx(pick(['#101010', '#3a2418', '#e8e0d0'])) : lk.heels ? hx(pick(['#101010', '#b81428', '#d8bc94', '#f0f0f0', '#c8a060'])) : hx(pick(['#f0f0f0', '#101010', '#e8a0b4']));
+  lk.h = chance(0.55) ? 11 : 10;
+  lk.clutch = chance(0.3);
 }
 
 // ---------- the person ------------------------------------------------------------
@@ -90,6 +142,7 @@ class Person {
     if ((T.weather === 'rain' && chance(0.85)) || (T.weather === 'snow' && chance(0.45))) return 'umbrella';
     if (k === 'child') return wpick([[6, 'none'], [1.5, 'balloon'], [1.5, 'icecream'], [1, 'toy']]);
     if (k === 'elder') return wpick([[3, 'cane'], [3, 'none'], [1.5, 'shopping'], [1, 'bag']]);
+    if (this.look.glam) return wpick([[3, this.look.clutch ? 'clutch' : 'none'], [2.5, 'phone'], [1, 'shopping'], [0.8, 'boba'], [0.6, 'drink'], [0.4, 'flowers'], [0.4, 'icecream'], [0.4, 'crepe']]);
     return wpick([[7, 'none'], [4.5, 'phone'], [1.2, 'cig'], [1.1, 'food'], [1.2, 'drink'], [1.2, 'bag'], [1, 'shopping'], [0.9, 'briefcase'],
       [0.5, 'icecream'], [0.4, 'crepe'], [0.4, 'camera'], [0.4, 'suitcase'], [0.3, 'flowers'], [0.5, 'boba'], [0.3, 'leash']]);
   }
@@ -215,7 +268,7 @@ class Person {
     const walking = this.state === 'walk' || this.state === 'cross';
     const C_ = {
       skin: L(lk.skin), hair: L(lk.hair), top: L(lk.topC), top2: L(lk.topC2), bot: L(lk.botC), shoe: L(lk.shoes), leg: L(lk.legC),
-      pack: L(lk.packC), dark: L(hx('#141016')),
+      pack: L(lk.packC), dark: L(hx('#141016')), hairHi: L(lk.hairHi || scaleC(lk.hair, 1.4, 0)),
     };
     C_.sleeve = scaleC(C_.top, 0.72, 0);
     if (side) this.drawSide(P, gm, C_, L, walking);
@@ -288,13 +341,15 @@ class Person {
     if (hat === 'cap') { fillRow(rHair, '▄', L(lk.topC2)); P(H(F + 1), rHair, '▂', scaleC(L(lk.topC2), 0.7, 0)); }
     else if (hat === 'beanie') { P(H(0), rHair, '▟', C_.pack); for (let i = 1; i < F; i++) P(H(i), rHair, '█', C_.pack); P(H(F), rHair, '▙', C_.pack); P(H(1), rHair - 1, '▄', L(lk.topC2)); }
     else if (hat === 'hat' || hat === 'bucket') { P(H(-1), rHair, '▁', L(lk.topC2)); fillRow(rHair, hat === 'hat' ? '▆' : '▅', L(lk.topC2)); P(H(F + 1), rHair, '▁', L(lk.topC2)); if (hat === 'hat') fillRow(rHair - 1, '▄', L(lk.topC2), 0, F - 1); }
+    else if (hat === 'beret') { const bc = L(lk.topC2); P(H(-1), rHair, '▗', bc); fillRow(rHair, '█', bc, 0, F - 1); P(H(F), rHair, '▖', bc); P(H(0), rHair - 1, '▗', bc); P(H(1), rHair - 1, '▄', bc); }
     else if (hat === 'hood') { P(H(0), rHair, '▟', C_.top); fillRow(rHair, '█', C_.top, 1, F - 1); P(H(F), rHair, '▄', C_.top); }
     else if (hat === 'helmet') { P(H(0), rHair, '▟', L(hx('#f0f0f0'))); fillRow(rHair, '█', L(hx('#f0f0f0')), 1, F - 1); P(H(F), rHair, '▙', L(hx('#f0f0f0'))); }
     else if (hs === 'bald') { P(H(0), rHair, '▗', C_.skin); fillRow(rHair, '▄', C_.skin, 1, F); }
     else if (hs === 'spiky') { P(H(0), rHair, '▟', C_.hair); fillRow(rHair, '█', C_.hair, 1, F - 1); P(H(F), rHair, '▙', C_.hair); P(H(0), rHair - 1, '▗', C_.hair); P(H(1), rHair - 1, '▖', C_.hair); P(H(F), rHair - 1, '▗', C_.hair); }
     else if (hs === 'mohawk') { fillRow(rHair, '▄', C_.skin); P(H(1), rHair, '█', C_.hair); P(H(1), rHair - 1, '▄', C_.hair); }
     else if (hs === 'afro') { fillRow(rHair - 1, '▄', C_.hair, -1, F); fillRow(rHair, '█', C_.hair, -1, F); P(H(-1), rFace, '▜', C_.hair); }
-    else { P(H(0), rHair, '▗', C_.hair); fillRow(rHair, '▄', C_.hair, 1, F); }
+    else if (hs === 'hime') { P(H(0), rHair, '▗', C_.hair); fillRow(rHair, '█', C_.hair, 1, F); P(H(1), rHair, '▀', C_.hairHi, C_.hair); }
+    else { P(H(0), rHair, '▗', C_.hair); fillRow(rHair, '▄', C_.hair, 1, F); if (lk.glam) P(H(1), rHair, '▄', C_.hairHi); }
     if (!hat) {
       if (hs === 'bun') { P(H(0), rHair - 1, '▗', C_.hair); P(H(1), rHair - 1, '▖', C_.hair); }
       if (hs === 'pony') { P(H(-1), rFace, '▜', C_.hair); P(H(-1), rFace + 1, '▝', C_.hair); }
@@ -303,7 +358,8 @@ class Person {
     // ---- face ----
     const hood = hat === 'hood';
     const backC = hood ? C_.top : hs === 'bald' && !hat ? C_.skin : C_.hair;
-    P(H(0), rFace, hs === 'long' || hood ? '█' : '▛', backC, hs === 'long' || hood ? undefined : C_.skin);
+    const longish = hs === 'long' || hs === 'wavy' || hs === 'hime';
+    P(H(0), rFace, longish || hood ? '█' : '▛', backC, longish || hood ? undefined : C_.skin);
     if (hood) P(H(-1), rFace, '▐', C_.top);
     const eyeC = this.mood === 'drunk' ? L(hx('#701818')) : L(hx('#120c10'));
     // cheek (bw 3 only)
@@ -312,10 +368,12 @@ class Person {
       if (lk.mask) { ch = '▄'; fc = L(hx('#f2f2f2')); }
       else if (this.mood === 'drunk') { ch = '▄'; fc = L(hx('#e07070')); }
       else if (hs === 'bob' && !hat) { ch = '▀'; fc = C_.hair; }
+      else if (lk.lips) { ch = '⢀'; fc = L(lk.lips); }
+      else if (lk.beard) { ch = '▄'; fc = scaleC(C_.hair, 0.9, 0); }
       P(H(1), rFace, ch, fc, C_.skin);
     }
     // front of face: eye (braille dots) + mouth / glasses
-    let fch = lk.mask ? '▄' : '⢆', fcc = lk.mask ? L(hx('#f2f2f2')) : eyeC;
+    let fch = lk.mask ? '▄' : lk.lips ? '⠖' : lk.beard ? '⣆' : '⢆', fcc = lk.mask ? L(hx('#f2f2f2')) : eyeC;
     if (lk.glasses === '▪') { fch = '▀'; fcc = L(hx('#101010')); }
     else if (lk.glasses) { fch = '⠶'; }
     if (this.state === 'stand' && (this.stand === 'smoke' || this.hold === 'cig') && this.armUp()) fch = '⠆';
@@ -327,7 +385,18 @@ class Person {
     if (this.tout) fillRow(rHair, '▀', L(hx('#f4f4f4')), 0, F);
     if (this.mood === 'drunk' && lk.top === 'suit') P(H(-1), rHair, '≈', L(lk.tie));
     // long hair over the shoulders
-    if (hs === 'long' && !hat) { P(0, rT0, '▌', C_.hair, C_.top); if (!kid) P(0, rT0 + 1, '▘', C_.hair, C_.top); }
+    if (longish && (!hat || hat === 'beret')) {
+      const fl = walking ? Math.floor(this.phase * 0.5) % 3 : 0;
+      P(0, rT0, '▌', C_.hair, C_.top);
+      if (hs === 'wavy') {
+        P(-1, rT0, '▐', C_.hair); P(-1, rFace, '▐', C_.hair);
+        if (!kid) { P(0, rT0 + 1, '▌', C_.hair, C_.top); P(-1, rT0 + 1, ['▝', '▐', '▗'][fl], C_.hair); P(0, rT0 + 2, ['▘', '▖', '▘'][fl], C_.hair, C_.top); }
+      } else if (!kid) {
+        P(0, rT0 + 1, hs === 'hime' ? '▌' : '▘', C_.hair, C_.top);
+        if (walking) P(-1, rT0 + 1, ['▝', ' ', '▗'][fl], C_.hair);
+      }
+      if (lk.glam) P(0, rT0, '▌', C_.hairHi, C_.top);
+    }
 
     // ---- torso ----
     const tp = lk.top;
@@ -351,6 +420,13 @@ class Person {
     else if (tp === 'puffer') { for (let r = rT0; r <= rT1; r++) P(-1, r, '▐', C_.top); }
     else if (tp === 'kimono') { for (let i = 0; i <= F; i++) P(i, rT1, '▬', L(lk.topC2), C_.top); P(-1, rT0 + 1, '▐', C_.top); }
 
+    if (lk.scarf || lk.fur) {
+      const sc = lk.fur ? L(hx('#ece6dc')) : L(lk.scarf);
+      for (let i = 0; i <= F; i++) P(i, rT0, i === 0 ? '▟' : i === F ? '▙' : '▀', sc, i === 0 || i === F ? undefined : C_.top);
+      if (lk.scarf && !lk.fur && !kid) P(-1, rT0 + 1, walking && Math.floor(this.phase) % 2 ? '▝' : '▐', sc);
+    }
+    if (lk.belted && rT1 > rT0) for (let i = 0; i <= F; i++) P(i, rT1, '▄', L(lk.topC2), C_.top);
+
     // ---- back gear ----
     if (lk.back === 'pack') { P(-1, rT0, '▗', C_.pack); for (let r = rT0 + 1; r <= rT1; r++) P(-1, r, '█', C_.pack); }
     else if (lk.back === 'randoseru') { P(-1, rT0, '▐', C_.pack); P(-1, rT0 + 1, '█', C_.pack); P(-2, rT0 + 1, '▐', C_.pack); }
@@ -372,11 +448,25 @@ class Person {
         else if (!kid && gm.legRows >= 3) { for (let i = 0; i <= F; i++) P(i, rHip + 1, i === 0 ? '▜' : i === F ? '▛' : '█', C_.top); legStart = rHip + 1; }
       } else if (skirt) {
         P(-1, rHip, '▗', C_.bot); for (let i = 0; i <= F; i++) P(i, rHip, lk.bottom === 'pleat' ? '▓' : '█', C_.bot, lk.bottom === 'pleat' ? scaleC(C_.bot, 0.7, 0) : undefined); P(F + 1, rHip, '▖', C_.bot);
-      } else for (let i = 0; i <= F; i++) P(i, rHip, '█', C_.bot);
+      } else for (let i = 0; i <= F; i++) P(i, rHip, lk.belt ? '▀' : '█', lk.belt ? L(lk.belt) : C_.bot, lk.belt ? C_.bot : undefined);
+      // longer dresses cover the legs, the hem swings as she walks
+      if (tp === 'dress' && lk.dressLen && lk.dressLen !== 'mini' && !kid) {
+        const end = lk.dressLen === 'maxi' ? rFeet - 1 : Math.min(rFeet - 1, rHip + 1);
+        const sw = walking ? Math.floor(this.phase) % 6 < 3 : false;
+        for (let r = rHip + 1; r <= end; r++) {
+          for (let i = 0; i <= F; i++) P(i, r, '█', C_.top);
+          const last = r === end;
+          P(-1, r, last ? (sw ? '▗' : '▐') : '▐', C_.top); P(F + 1, r, last ? (sw ? '▌' : '▖') : '▌', C_.top);
+          if (last) for (let i = 0; i <= F; i++) P(i, r, '█', C_.top);
+        }
+        P(1, rHip + 1, '▀', C_.top2, C_.top);
+        legStart = end + 1;
+      }
       const pants = (lk.bottom === 'pants' || lk.bottom === 'long') && !longCoat;
       const up = pants || lk.bottom === 'shorts' ? C_.bot : C_.leg;
-      const lo = pants ? C_.bot : C_.leg;
-      this.legs(P, gm, C_, walking, lk, legStart, up, lo);
+      const lo = pants ? C_.bot : lk.boots ? C_.shoe : C_.leg;
+      if (legStart < rFeet) this.legs(P, gm, C_, walking, lk, legStart, up, lo);
+      else this.legs(P, gm, C_, walking, lk, rFeet - 1, C_.top, C_.top);
       if (longCoat && tp === 'coat' && gm.legRows >= 3) { for (let i = 0; i <= F; i++) P(i, rHip + 1, i === 0 ? '▜' : i === F ? '▛' : '█', C_.top); }
     }
     this.drawArm(P, gm, C_, L, walking);
@@ -442,12 +532,17 @@ class Person {
     if (front) {
       if (bw === 3) {
         P(0, rFace, lk.glasses ? '⠶' : '⠰', eyeC, C_.skin);
-        P(1, rFace, lk.mask ? '▄' : this.bubble ? '⣤' : '⣀', lk.mask ? L(hx('#f2f2f2')) : L(hx('#7a3030')), C_.skin);
+        P(1, rFace, lk.mask ? '▄' : this.bubble ? '⣤' : '⣀', lk.mask ? L(hx('#f2f2f2')) : lk.lips ? L(lk.lips) : L(hx('#7a3030')), C_.skin);
         P(2, rFace, lk.glasses ? '⠶' : '⠆', eyeC, C_.skin);
         if (lk.mask) { P(0, rFace, '⠰', eyeC, C_.skin); }
       } else { P(0, rFace, '⠰', eyeC, C_.skin); P(1, rFace, '⠆', eyeC, C_.skin); }
     } else row(rFace, '█', hs === 'bald' && !hat ? C_.skin : hat === 'hood' ? C_.top : C_.hair);
-    if (['long', 'twin', 'bob', 'afro'].includes(hs) && !hat) { P(-1, rFace, '▐', C_.hair); P(F + 1, rFace, '▌', C_.hair); if (hs === 'long') { P(-1, rT0, '▝', C_.hair); P(F + 1, rT0, '▘', C_.hair); } }
+    if (['long', 'twin', 'bob', 'afro', 'wavy', 'hime'].includes(hs) && (!hat || hat === 'beret')) {
+      P(-1, rFace, '▐', C_.hair); P(F + 1, rFace, '▌', C_.hair);
+      if (hs === 'long' || hs === 'hime') { P(-1, rT0, '▝', C_.hair); P(F + 1, rT0, '▘', C_.hair); }
+      if (hs === 'wavy') { P(-1, rT0, '▐', C_.hair); P(F + 1, rT0, '▌', C_.hair); P(-1, rT0 + 1, '▝', C_.hair); P(F + 1, rT0 + 1, '▘', C_.hair); }
+      if (lk.glam) P(0, rHair, '▄', C_.hairHi);
+    }
     if (lk.phones === 'over') { P(-1, rFace, '▐', C_.pack); P(F + 1, rFace, '▌', C_.pack); row(rHair, '▀', C_.pack); }
     // torso
     for (let r = rT0; r <= rT1; r++) row(r, '█', C_.top);
@@ -497,6 +592,7 @@ class Person {
       case 'briefcase': P(x - 1, y + 1, '▄', L(hx('#3a2414'))); P(x, y + 1, '▄', L(hx('#3a2414'))); P(x - 1, y + 2, '▀', L(hx('#4a2c18'))); P(x, y + 2, '▀', L(hx('#4a2c18'))); break;
       case 'flowers': P(x + 1, y - 1, '✿', L(hx('#ff6090'))); P(x + 1, y, '▼', L(hx('#60a060'))); break;
       case 'camera': P(x, y, '▪', L(hx('#202020'))); break;
+      case 'clutch': P(x, y + 1, '▄', L(this.look.packC)); P(x + 1, y + 1, '▖', L(this.look.packC)); P(x, y + 1, '▄', L(this.look.packC)); break;
       case 'suitcase': {
         const sc = c;
         P(x - 1, y, '╲', L(hx('#a0a0a0')));

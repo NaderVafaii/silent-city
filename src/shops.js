@@ -808,20 +808,25 @@ class BarberPole {
 }
 
 // a deck that deals shop types with few repeats
-function makeShopDeck(T) {
+function makeShopDeck(T, seed) {
+  const rng = mulberry32(seed >>> 0);
   const names = Object.keys(SHOP_TYPES);
   let deck = [];
   const refill = () => { deck = []; for (const n of names) { const w = SHOP_TYPES[n].weight; const c = Math.max(1, Math.round(w * rnd(0.3, 1))); for (let i = 0; i < c; i++) deck.push(n); } shuffle(deck); };
-  refill();
+  withRng(rng, refill);
   let last = null;
   return {
     next() {
-      if (!deck.length) refill();
-      let n = deck.pop();
-      if (n === last && deck.length) { deck.unshift(n); n = deck.pop(); }
-      if (T.time === 'late' && chance(T.closed)) n = 'shutter';
-      last = n;
-      return Object.assign({ name: n }, SHOP_TYPES[n]);
+      return withRng(rng, () => {
+        if (!deck.length) refill();
+        let n = deck.pop();
+        if (n === last && deck.length) { deck.unshift(n); n = deck.pop(); }
+        const closed = R() < T.closed;
+        last = n;
+        const orig = SHOP_TYPES[n];
+        if (T.time === 'late' && closed) n = 'shutter';
+        return Object.assign({ name: n, wOrig: orig.w }, SHOP_TYPES[n]);
+      });
     },
   };
 }

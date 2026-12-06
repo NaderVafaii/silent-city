@@ -7,10 +7,11 @@ function genCity(W) {
   // crosswalk first so lots can avoid nothing in particular
   const cwW = irnd(16, 22);
   W.cw = { x: irnd(Math.floor(L.W * 0.28), Math.floor(L.W * 0.62)), w: cwW };
-  const deck = makeShopDeck(T);
+  const deck = makeShopDeck(T, W.seed ^ 0x5ec7d00d);
   let x = -irnd(2, 14);
-  let lastGap = -100;
+  let lastGap = -100, lot = 0;
   while (x < L.W + 2) {
+    subSeed(W, 'lot' + lot++);
     const r = R();
     if (x > 12 && x - lastGap > 60) {
       if (r < 0.06) { const w = irnd(7, 11); genAlley(W, x, w); x += w; lastGap = x; continue; }
@@ -19,7 +20,7 @@ function genCity(W) {
       if (r < 0.17) { const w = irnd(1, 3) * 10 + 2; genVendingNook(W, x, w); x += w; lastGap = x; continue; }
     }
     const type = deck.next();
-    const w = irnd(type.w[0], type.w[1]);
+    const w = irnd(type.wOrig[0], type.wOrig[1]);
     genBuilding(W, x, w, type);
     x += w;
   }

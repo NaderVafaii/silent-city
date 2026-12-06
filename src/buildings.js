@@ -558,11 +558,13 @@ function genBuilding(W, x0, w, type) {
     b.uses.push(u);
   }
   b.roofSign = floors >= 2 && floors <= 6 ? wpick([[5, 'none'], [1.2, 'billboard'], [1, 'neon']]) : 'none';
+  const vsign = chance(0.75);
   genBuildingShell(W, b);
-  for (let f = 0; f < floors; f++) genFloor(W, b, L.gTop - (f + 1) * fh, fh, f);
-  genRoof(W, b);
-  if ((b.kind === 'zakkyo' || b.kind === 'mixed') && floors >= 2 && chance(0.75)) genVerticalSign(W, b);
+  for (let f = 0; f < floors; f++) { subSeed(W, 'fl' + x0 + ':' + f); genFloor(W, b, L.gTop - (f + 1) * fh, fh, f); }
+  subSeed(W, 'roof' + x0); genRoof(W, b);
+  subSeed(W, 'vs' + x0);
+  if ((b.kind === 'zakkyo' || b.kind === 'mixed') && floors >= 2 && vsign) genVerticalSign(W, b);
   W.buildings.push(b);
-  type.gen(W, b);
+  subSeed(W, 'shop' + x0); type.gen(W, b);
   return b;
 }

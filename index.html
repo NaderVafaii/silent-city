@@ -10,23 +10,46 @@
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+JP:wght@500;700&display=block" rel="stylesheet">
 <style>
   html, body { margin: 0; height: 100%; background: #030307; overflow: hidden; }
-  #c { position: fixed; inset: 0; display: block; cursor: pointer; image-rendering: pixelated; }
-  #hud { position: fixed; left: 14px; bottom: 10px; font: 500 11px/1.5 "JetBrains Mono", monospace; color: #9aa0b4; letter-spacing: .04em;
-    text-shadow: 0 0 6px #000, 0 0 2px #000; pointer-events: none; opacity: 0; transition: opacity 1.2s; user-select: none; }
-  #hud b { color: #e8e4ff; font-weight: 600; }
-  #hud .k { color: #ff6fbf; }
-  #hud.show { opacity: .9; }
-  #hud.off { display: none; }
+  #c { position: fixed; inset: 0; display: block; image-rendering: pixelated; transition: opacity .28s ease; }
+  #c.fade { opacity: 0; }
+  body.idle, body.idle * { cursor: none !important; }
   #err { display: none; position: fixed; inset: 0; color: #ccc; font: 14px monospace; padding: 40px; }
   #boot { position: fixed; inset: 0; display: grid; place-items: center; color: #ff4fb0; font: 600 14px "JetBrains Mono", monospace; letter-spacing: .3em;
     text-shadow: 0 0 12px #ff4fb0; transition: opacity .8s; pointer-events: none; }
+
+  /* ---- menu: plain text like a terminal HUD; every item is clickable ---- */
+  #menu { position: fixed; left: 14px; bottom: 10px; z-index: 5; font: 500 clamp(11.5px, .66vw, 14px)/1.55 "JetBrains Mono", ui-monospace, Menlo, monospace;
+    color: #9aa0b4; letter-spacing: .04em; text-shadow: 0 0 6px #000, 0 0 2px #000, 0 0 1px #000; user-select: none; -webkit-user-select: none;
+    transition: opacity .8s ease; }
+  #menu.idle { opacity: 0; pointer-events: none; }
+  #menu b { color: #e8e4ff; font-weight: 600; }
+  #menu .k { color: #ff6fbf; }
+  #menu .dim { color: #6c7088; }
+  #menu a { color: inherit; text-decoration: none; cursor: pointer; padding: 3px 1px; border-radius: 3px; transition: color .15s, text-shadow .15s; }
+  #menu a:hover { color: #fff; text-shadow: 0 0 8px rgba(255,111,191,.75), 0 0 2px #000; }
+  #menu a:hover .k { color: #ffb0dc; }
+  #menu a.hit { color: #ffd35f; }
+  #menu .val { color: #d8dcf0; }
+  #menu .show-mini { display: none; }
+  #menu.mini .full-only { display: none; }
+  #menu.mini .show-mini { display: inline; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="boot">SILENT CITY · 東京</div>
-<div id="hud"><b>SILENT CITY</b> · <span id="cond"></span> · <span id="seed"></span><br>
-  <span class="k">click</span> new street · <span class="k">space</span> pause · <span class="k">F</span> fullscreen · <span class="k">+ / −</span> density · <span class="k">H</span> hide</div>
+<div id="menu">
+  <div class="full-only"><b>SILENT CITY</b> · <a data-act="time" title="change the time of day"><span class="k">T</span> <span id="vTime" class="val"></span></a> · <a data-act="weather" title="change the weather"><span class="k">W</span> <span id="vWx" class="val"></span></a> · <span id="seed" class="dim"></span></div>
+  <div class="full-only">
+    <a data-act="random" title="randomize everything"><span class="k">R</span> random</a> ·
+    <a data-act="street" title="new street, same time and weather"><span class="k">N</span> new street</a> ·
+    <a data-act="zout" title="zoom out"><span class="k">−</span></a> <span id="vZoom" class="dim"></span> <a data-act="zin" title="zoom in"><span class="k">+</span></a> zoom ·
+    <a data-act="pause" title="pause / play"><span class="k">space</span> <span id="vPause">pause</span></a> ·
+    <a data-act="full" title="fullscreen (double-click works too)"><span class="k">F</span> <span id="vFull">fullscreen</span></a> ·
+    <a data-act="hide" title="hide the menu"><span class="k">H</span> hide</a>
+  </div>
+  <a data-act="hide" class="show-mini" title="show the menu"><span class="k">H</span> menu</a>
+</div>
 <div id="err">This needs WebGL. Please open it in a recent Chrome, Edge, Firefox or Safari.</div>
 <script>
 // ---- core.js ----
@@ -51,6 +74,10 @@ function hashStr(s) {
 
 // R is swapped: seeded while the city is generated, Math.random afterwards
 let R = Math.random;
+// reseed R for one part of the city, so that changing one thing (time of day,
+// weather) does not ripple through and change everything generated after it
+function subSeed(W, key) { R = mulberry32((W.seed ^ hashStr(String(key))) >>> 0); }
+function withRng(rng, fn) { const o = R; R = rng; try { return fn(); } finally { R = o; } }
 const rnd = (a = 1, b) => (b === undefined ? R() * a : a + R() * (b - a));
 const irnd = (a, b) => Math.floor(a + R() * (b - a + 1));
 const pick = (arr) => arr[Math.floor(R() * arr.length)];
@@ -865,16 +892,23 @@ function makeLayout(W, H) {
   return L;
 }
 
-function makeTheme() {
+const TIMES = ['dusk', 'night', 'late'];
+const WEATHERS = ['clear', 'rain', 'snow', 'sakura'];
+function makeTheme(over = {}) {
   const T = {};
-  T.time = wpick([[2, 'dusk'], [6, 'night'], [2, 'late']]);
-  T.weather = wpick([[52, 'clear'], [26, 'rain'], [9, 'snow'], [13, 'sakura']]);
-  if (T.weather === 'sakura' && T.time === 'late' && chance(0.5)) T.time = 'night';
-  T.wet = T.weather === 'rain' || (T.weather === 'clear' && chance(0.3));
-  T.moon = T.weather === 'clear' || T.weather === 'sakura' ? chance(0.75) : false;
-  T.moonPhase = rnd(0.15, 1);
-  T.train = chance(0.5);
-  T.tower = chance(0.35);
+  // every random draw happens up front, so overriding time or weather leaves
+  // the rest of the city exactly as it was
+  const time = wpick([[2, 'dusk'], [6, 'night'], [2, 'late']]);
+  const weather = wpick([[52, 'clear'], [26, 'rain'], [9, 'snow'], [13, 'sakura']]);
+  const rLate = R(), rWet = R(), rMoon = R(), moonPhase = rnd(0.15, 1), train = chance(0.5), tower = chance(0.35);
+  T.time = over.time || time;
+  T.weather = over.weather || weather;
+  if (!over.time && T.weather === 'sakura' && T.time === 'late' && rLate < 0.5) T.time = 'night';
+  T.wet = T.weather === 'rain' || (T.weather === 'clear' && rWet < 0.3);
+  T.moon = T.weather === 'clear' || T.weather === 'sakura' ? rMoon < 0.75 : false;
+  T.moonPhase = moonPhase;
+  T.train = train;
+  T.tower = tower;
   T.hue = rnd(0, 360); // global accent hue for the skyline glow
   const skies = {
     dusk: ['#0e1a40', '#2a2456', '#6a3a72', '#d0667a', '#f6a96a'],
@@ -1649,13 +1683,280 @@ function genBuilding(W, x0, w, type) {
     b.uses.push(u);
   }
   b.roofSign = floors >= 2 && floors <= 6 ? wpick([[5, 'none'], [1.2, 'billboard'], [1, 'neon']]) : 'none';
+  const vsign = chance(0.75);
   genBuildingShell(W, b);
-  for (let f = 0; f < floors; f++) genFloor(W, b, L.gTop - (f + 1) * fh, fh, f);
-  genRoof(W, b);
-  if ((b.kind === 'zakkyo' || b.kind === 'mixed') && floors >= 2 && chance(0.75)) genVerticalSign(W, b);
+  for (let f = 0; f < floors; f++) { subSeed(W, 'fl' + x0 + ':' + f); genFloor(W, b, L.gTop - (f + 1) * fh, fh, f); }
+  subSeed(W, 'roof' + x0); genRoof(W, b);
+  subSeed(W, 'vs' + x0);
+  if ((b.kind === 'zakkyo' || b.kind === 'mixed') && floors >= 2 && vsign) genVerticalSign(W, b);
   W.buildings.push(b);
-  type.gen(W, b);
+  subSeed(W, 'shop' + x0); type.gen(W, b);
   return b;
+}
+
+// ---- podspace.js ----
+// ============================================================================
+//  podspace.js — one big sky-blue "podspace" sign with a glowing cube logo,
+//  placed somewhere new on every street (usually on a rooftop)
+// ============================================================================
+
+// 5x9 lowercase pixel font (x-height 5, ascenders and descenders 2)
+const FONT_LC = {
+  p: ['.....', '.....', '####.', '#...#', '#...#', '#...#', '####.', '#....', '#....'],
+  o: ['.....', '.....', '.###.', '#...#', '#...#', '#...#', '.###.', '.....', '.....'],
+  d: ['....#', '....#', '.####', '#...#', '#...#', '#...#', '.####', '.....', '.....'],
+  s: ['.....', '.....', '.####', '#....', '.###.', '....#', '####.', '.....', '.....'],
+  a: ['.....', '.....', '.###.', '....#', '.####', '#...#', '.####', '.....', '.....'],
+  c: ['.....', '.....', '.####', '#....', '#....', '#....', '.####', '.....', '.....'],
+  e: ['.....', '.....', '.###.', '#...#', '#####', '#....', '.####', '.....', '.....'],
+};
+
+// the podspace app icon (an open box), traced at three sizes
+const POD_LOGO = {
+  '26x30': [
+    '...........####...........',
+    '..........###..##.........',
+    '........###....###........',
+    '......###......#####......',
+    '.....###.......######.....',
+    '...###.........###...##...',
+    '..###.........###....####.',
+    '.####.......###......####.',
+    '.####......##........####.',
+    '...##.....##.........##...',
+    '#.........#..............#',
+    '###......##............###',
+    '#####....##...........####',
+    '######....#.........######',
+    '########..........########',
+    '##########.......#########',
+    '###########....###########',
+    '##########################',
+    '##########################',
+    '##########################',
+    '##########################',
+    '##########################',
+    '.#########################',
+    '.########################.',
+    '...####################...',
+    '.....################.....',
+    '......##############......',
+    '........##########........',
+    '..........######..........',
+    '...........####...........',
+  ],
+  '22x26': [
+    '.........####.........',
+    '........##...#........',
+    '......###....###......',
+    '.....##......#####....',
+    '...##........###..#...',
+    '.###........##....###.',
+    '.###......###.....###.',
+    '.###.....##.......###.',
+    '...#....##........#...',
+    '##......#............#',
+    '###.....#..........###',
+    '#####...#........#####',
+    '#######.........######',
+    '########......########',
+    '##########..##########',
+    '######################',
+    '######################',
+    '######################',
+    '######################',
+    '.#####################',
+    '.####################.',
+    '...################...',
+    '.....############.....',
+    '......##########......',
+    '........######........',
+    '..........###.........',
+  ],
+  '18x21': [
+    '........##........',
+    '......##...#......',
+    '....##.....###....',
+    '...##......##..#..',
+    '.###......##...##.',
+    '.##.....##.....##.',
+    '..#....#.......#..',
+    '#......#.........#',
+    '###....#.......###',
+    '####...#......####',
+    '######......######',
+    '########..########',
+    '##################',
+    '##################',
+    '##################',
+    '##################',
+    '.################.',
+    '...############...',
+    '....##########....',
+    '......######......',
+    '........##........',
+  ],
+};
+
+// pixel kinds
+const PK = { NONE: 0, BOARD: 1, TOP: 2, LEFT: 3, RIGHT: 4, EDGE: 5, TEXT: 6, RIM: 7, SEAM: 8 };
+
+function podLayout(stacked, size) {
+  const bmp = POD_LOGO[size], lw = bmp[0].length, lh = bmp.length;
+  const word = 'podspace', tw = word.length * 6 - 1, th = 9;
+  let pw, ph, lx0, ly0, tx0, ty0;
+  if (stacked) {
+    pw = Math.max(lw, tw) + 8; ph = lh + th + 10;
+    lx0 = Math.floor((pw - lw) / 2); ly0 = 3;
+    tx0 = Math.floor((pw - tw) / 2); ty0 = ly0 + lh + 3;
+  } else {
+    pw = 4 + lw + 5 + tw + 5; ph = Math.max(lh, th) + 6;
+    lx0 = 4; ly0 = Math.floor((ph - lh) / 2);
+    tx0 = lx0 + lw + 5; ty0 = Math.floor((ph - th) / 2) - 1;
+  }
+  if (ph % 2) ph++;
+  const k = new Uint8Array(pw * ph), letter = new Int8Array(pw * ph).fill(-1);
+  // board with rounded corners and a thin rim
+  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+    const cr = 2, ex = Math.max(0, cr - x, x - (pw - 1 - cr)), ey = Math.max(0, cr - y, y - (ph - 1 - cr));
+    if (ex * ex + ey * ey > cr * cr + 0.5) continue;
+    const rim = x === 0 || y === 0 || x === pw - 1 || y === ph - 1 || ex * ex + ey * ey > (cr - 1) * (cr - 1) + 0.8;
+    k[y * pw + x] = rim ? PK.RIM : PK.BOARD;
+  }
+  // the box: the solid lower part (two side faces) sits below a V,
+  // the open top shows the rim and the curved divider
+  const on = (x, y) => x >= 0 && y >= 0 && x < lw && y < lh && bmp[y][x] === '#';
+  const vTop = Math.round(lh * 0.34), vDrop = lh * 0.2, mid = (lw - 1) / 2;
+  for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
+    if (!on(x, y)) continue;
+    const vy = vTop + vDrop * (1 - Math.abs(x - mid) / mid);
+    const f = y >= vy - 0.5 ? (x <= mid ? PK.LEFT : PK.RIGHT) : PK.TOP;
+    const j = (ly0 + y) * pw + lx0 + x;
+    k[j] = f;
+    if (!on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1)) letter[j] = 100 + f;
+  }
+  // wordmark
+  [...word].forEach((ch, i) => {
+    const gl = FONT_LC[ch];
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 5; c++) if (gl[r][c] === '#') {
+      const x = tx0 + i * 6 + c, y = ty0 + r, j = y * pw + x;
+      k[j] = PK.TEXT; letter[j] = i;
+    }
+  });
+  return { pw, ph, k, letter, word };
+}
+
+class PodspaceSign {
+  constructor(W, x, y, lay, z) {
+    this.W = W; this.x = x; this.y = y; this.lay = lay; this.z = z;
+    this.rows = lay.ph / 2;
+    this.t0 = rnd(0, 30);
+    this.col = {
+      board: hx('#030c16', 0), rim: hx('#2a7fb8', 70),
+      top: hx('#a8e2ff', 80), left: hx('#5cc3f2', 70), right: hx('#3a9fdc', 60),
+      edge: hx('#dff6ff', 150), text: hx('#8ad8ff', 165),
+    };
+  }
+  pixel(x, y, t) {
+    const L = this.lay, j = y * L.pw + x, kind = L.k[j];
+    if (!kind) return null;
+    const c = this.col;
+    let col;
+    switch (kind) {
+      case PK.BOARD: case PK.SEAM: return c.board;
+      case PK.RIM: col = c.rim; break;
+      case PK.TOP: col = c.top; break;
+      case PK.LEFT: col = c.left; break;
+      case PK.RIGHT: col = c.right; break;
+      case PK.EDGE: col = c.edge; break;
+      case PK.TEXT: col = c.text; break;
+    }
+    if (L.letter[j] >= 100) col = withE(col, cE(col) + 50); // outline: brighter glow only
+    // power-on sequence every ~45 s: letters wake one by one with a flicker
+    const tt = (t + this.t0) % 45;
+    if (kind === PK.TEXT && tt < 1.6) {
+      const li = L.letter[j], on = tt * 7 - li;
+      if (on < 0) return c.board;
+      if (on < 1 && Math.sin(t * 90 + li) > 0) return scaleC(col, 0.35, 40);
+    }
+    if ((kind === PK.TOP || kind === PK.LEFT || kind === PK.RIGHT || kind === PK.EDGE) && tt < 0.5) {
+      if (Math.sin(t * 70) > 0.2) return scaleC(col, 0.45, 60);
+    }
+    // a soft shine that sweeps across the sign every 8 s
+    const sw = ((t + this.t0) % 8) / 1.6;
+    if (sw < 1 && kind !== PK.RIM) {
+      const u = (x + y * 0.9) / (L.pw + L.ph * 0.9);
+      const d = Math.abs(u - (sw * 1.3 - 0.15));
+      if (d < 0.05) col = mixC(col, hx('#ffffff', 200), (1 - d / 0.05) * 0.6);
+    }
+    // gentle breathing
+    if (kind !== PK.EDGE && kind !== PK.RIM) {
+      const k = 0.93 + 0.07 * Math.sin((t + this.t0) * 1.4);
+      col = scaleC(col, k);
+    }
+    return col;
+  }
+  draw(g, t) {
+    const L = this.lay, z = this.z;
+    for (let r = 0; r < this.rows; r++) for (let x = 0; x < L.pw; x++) {
+      const a = this.pixel(x, r * 2, t), b = this.pixel(x, r * 2 + 1, t);
+      if (a === null && b === null) continue;
+      const X = this.x + x, Y = this.y + r;
+      if (a === null) g.putZ(X, Y, G('▄'), b, undefined, z);
+      else if (b === null) g.putZ(X, Y, G('▀'), a, undefined, z);
+      else if (a === b) g.putZ(X, Y, G_SPACE, a, a, z);
+      else g.putZ(X, Y, G('▀'), a, b, z);
+    }
+  }
+}
+
+function genPodspace(W) {
+  const L = W.L, g = W.sg;
+  const visible = (b, w) => { const c = b.x0 + b.w / 2; return c - w / 2 > 2 && c + w / 2 < L.W - 2; };
+  const layouts = [podLayout(false, '22x26'), podLayout(true, '26x30'), podLayout(true, '22x26'), podLayout(false, '18x21'), podLayout(true, '18x21')];
+  const fitsRoof = (b, lay) => b.top - 4 - lay.ph / 2 >= 1 && visible(b, lay.pw) && lay.pw <= b.w + 18;
+  // nothing taller may stand in front of the sign
+  const clear = (x, y, w, h) => {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (g.inb(i, j) && g.z[j * g.w + i] > Z_BLD - 1) return false;
+    return true;
+  };
+  const place = (b, lay) => ({ x: Math.round(b.x0 + b.w / 2 - lay.pw / 2), y: b.top - 4 - lay.ph / 2 });
+  // 1) a rooftop: prefer buildings with nothing on the roof yet
+  const opts = [];
+  for (const b of W.buildings) for (const lay of layouts) {
+    if (!fitsRoof(b, lay)) continue;
+    const pl = place(b, lay);
+    if (!clear(pl.x, pl.y, lay.pw, lay.ph / 2 + 4)) continue;
+    let score = rnd(0, 1) + (b.roofSign === 'none' ? 1 : 0) - Math.max(0, lay.pw - b.w) * 0.04 + [0.6, 0.5, 0.3, 0.1, 0][layouts.indexOf(lay)];
+    opts.push([score, b, lay]);
+  }
+  if (opts.length) {
+    opts.sort((p, q) => q[0] - p[0]);
+    const [, b, lay] = opts[0];
+    const rows = lay.ph / 2;
+    const { x, y } = place(b, lay);
+    // the steel frame it stands on
+    const steel = scaleC(hx('#5a6470'), 0.35 + W.T.dark * 0.25, 0), dk = scaleC(steel, 0.6, 0);
+    const put = (xx, yy, ch, f) => { if (!g.inb(xx, yy)) return; const i = yy * g.w + xx; if (g.z[i] > Z_BLD - 1) return; g.ch[i] = G(ch); g.fg[i] = f; g.z[i] = Z_BLD - 1; };
+    const x0 = Math.max(x + 2, b.x0), x1 = Math.min(x + lay.pw - 3, b.x1 - 1);
+    for (let xx = x0; xx <= x1; xx += 5) for (let yy = y + rows; yy < b.top; yy++) put(xx, yy, (yy - y) % 2 ? '╂' : '┃', steel);
+    for (let xx = x0; xx <= x1; xx++) { put(xx, y + rows, '━', dk); if ((xx - x0) % 5 && b.top - y - rows > 2) put(xx, y + rows + 2, (xx + y) % 2 ? '╱' : '╲', dk); }
+    // drop whatever neon sign was already standing on that roof
+    if (b.roofSign === 'neon') W.decor = W.decor.filter((d) => !(d instanceof NeonText && d.y < b.top && d.x >= b.x0 - 4 && d.x < b.x1));
+    W.decor.push(new PodspaceSign(W, x, y, lay, Z_BLD - 1));
+    W.podspace = { x, y, w: lay.pw, h: rows };
+    return;
+  }
+  // 2) no room above any roof: hang it on the face of a tall building
+  const tall = W.buildings.filter((b) => b.floors >= 3 && visible(b, Math.min(b.w, 60)));
+  if (!tall.length) return;
+  const b = tall.reduce((m, o) => (o.w > m.w ? o : m));
+  const lay = layouts.find((l) => l.pw <= b.w + 4) || layouts[2];
+  const rows = lay.ph / 2;
+  const x = Math.round(b.x0 + b.w / 2 - lay.pw / 2), y = Math.max(b.top + 2, 1);
+  if (y + rows > L.gTop - 10) return;
+  W.decor.push(new PodspaceSign(W, x, y, lay, Z_BLD));
+  W.podspace = { x, y, w: lay.pw, h: rows };
 }
 
 // ---- shops.js ----
@@ -2469,20 +2770,25 @@ class BarberPole {
 }
 
 // a deck that deals shop types with few repeats
-function makeShopDeck(T) {
+function makeShopDeck(T, seed) {
+  const rng = mulberry32(seed >>> 0);
   const names = Object.keys(SHOP_TYPES);
   let deck = [];
   const refill = () => { deck = []; for (const n of names) { const w = SHOP_TYPES[n].weight; const c = Math.max(1, Math.round(w * rnd(0.3, 1))); for (let i = 0; i < c; i++) deck.push(n); } shuffle(deck); };
-  refill();
+  withRng(rng, refill);
   let last = null;
   return {
     next() {
-      if (!deck.length) refill();
-      let n = deck.pop();
-      if (n === last && deck.length) { deck.unshift(n); n = deck.pop(); }
-      if (T.time === 'late' && chance(T.closed)) n = 'shutter';
-      last = n;
-      return Object.assign({ name: n }, SHOP_TYPES[n]);
+      return withRng(rng, () => {
+        if (!deck.length) refill();
+        let n = deck.pop();
+        if (n === last && deck.length) { deck.unshift(n); n = deck.pop(); }
+        const closed = R() < T.closed;
+        last = n;
+        const orig = SHOP_TYPES[n];
+        if (T.time === 'late' && closed) n = 'shutter';
+        return Object.assign({ name: n, wOrig: orig.w }, SHOP_TYPES[n]);
+      });
     },
   };
 }
@@ -2497,10 +2803,11 @@ function genCity(W) {
   // crosswalk first so lots can avoid nothing in particular
   const cwW = irnd(16, 22);
   W.cw = { x: irnd(Math.floor(L.W * 0.28), Math.floor(L.W * 0.62)), w: cwW };
-  const deck = makeShopDeck(T);
+  const deck = makeShopDeck(T, W.seed ^ 0x5ec7d00d);
   let x = -irnd(2, 14);
-  let lastGap = -100;
+  let lastGap = -100, lot = 0;
   while (x < L.W + 2) {
+    subSeed(W, 'lot' + lot++);
     const r = R();
     if (x > 12 && x - lastGap > 60) {
       if (r < 0.06) { const w = irnd(7, 11); genAlley(W, x, w); x += w; lastGap = x; continue; }
@@ -2509,7 +2816,7 @@ function genCity(W) {
       if (r < 0.17) { const w = irnd(1, 3) * 10 + 2; genVendingNook(W, x, w); x += w; lastGap = x; continue; }
     }
     const type = deck.next();
-    const w = irnd(type.w[0], type.w[1]);
+    const w = irnd(type.wOrig[0], type.wOrig[1]);
     genBuilding(W, x, w, type);
     x += w;
   }
@@ -2865,7 +3172,59 @@ function makeLook(kind, T) {
   lk.packC = hx(pick(['#202020', '#c02020', '#2050a0', '#e0e0e0', '#3a5a3a', '#d0a040', '#8a3060']));
   lk.h = kind === 'child' ? 7 : kind === 'elder' ? 9 : irnd(9, 11) - (lk.fem && chance(0.5) ? 1 : 0);
   if (lk.h > 10 && kind === 'adult') lk.h = chance(0.5) ? 10 : 11;
+  // small details for everyone
+  lk.belt = (lk.bottom === 'pants' || lk.bottom === 'long' || lk.bottom === 'shorts') && chance(0.45) ? hx(pick(['#2a1a10', '#101010', '#6a4a2a', '#c0a060'])) : null;
+  lk.beard = !lk.fem && kind !== 'child' && chance(kind === 'elder' ? 0.3 : 0.14);
+  lk.scarf = kind !== 'child' && chance(T.weather === 'snow' ? 0.5 : T.time === 'late' ? 0.12 : 0.06) ? hx(pick(['#c02030', '#e0d0b0', '#2a4a8a', '#3a3a3a', '#d0a040', '#7a2a4a', '#f0f0f0'])) : null;
+  lk.lips = lk.fem && kind === 'adult' && chance(0.45) ? hx(pick(['#c8283c', '#d84a6a', '#b01830', '#e06a7a', '#a02848'])) : null;
+  if (lk.fem && kind === 'adult' && chance(0.42)) glamLook(lk, T);
   return lk;
+}
+
+// fashionable women: coordinated outfits, long glossy hair, lipstick, heels
+function glamLook(lk, T) {
+  lk.glam = true;
+  lk.hair = hx(wpick([[5, '#16100e'], [4, '#3a2418'], [2.5, '#6a3a20'], [1.6, '#b8884a'], [1.2, '#8a7464'], [0.7, '#e4d8bc'], [0.7, '#e890b0'], [0.6, '#b8a0e0'], [0.8, '#7a1a2a']]));
+  lk.hairHi = scaleC(lk.hair, 1.45, 0);
+  lk.hairStyle = wpick([[4, 'long'], [3, 'wavy'], [2, 'hime'], [1.4, 'pony'], [1.2, 'bun'], [1.6, 'bob']]);
+  lk.hat = wpick([[12, null], [1, 'beret'], [0.6, 'hat']]);
+  lk.mask = chance(0.06); lk.glasses = chance(0.1) ? '▪' : null;
+  lk.lips = hx(pick(['#d0283e', '#e04870', '#b81830', '#e87a88', '#c8304a']));
+  lk.heels = chance(0.7);
+  const outfit = wpick([[4, 'dress'], [2.5, 'trench'], [2, 'mini'], [1.6, 'office'], [1.5, 'street'], [0.6, 'yukata']]);
+  lk.outfit = outfit;
+  lk.pattern = null; lk.back = chance(0.35) ? 'shoulder' : null;
+  lk.packC = hx(pick(['#101010', '#7a1a20', '#e8d8c0', '#c8a060', '#f0f0f0', '#e090a8', '#3a2a20']));
+  if (outfit === 'dress') {
+    lk.top = 'dress'; lk.bottom = 'none'; lk.dressLen = wpick([[3, 'mini'], [3, 'midi'], [1.5, 'maxi']]);
+    lk.topC = hx(pick(['#101012', '#5a0c1e', '#b81428', '#0c4a38', '#1a2244', '#e8a0b4', '#f2eee6', '#d8bc94', '#6a3a8a', '#202a3a']));
+    lk.topC2 = scaleC(lk.topC, 1.35, 0);
+  } else if (outfit === 'trench') {
+    lk.top = 'coat'; lk.topC = hx(pick(['#c8a878', '#b89868', '#2a2a2e', '#8a6a4a', '#e8e0d0', '#5a1a24']));
+    lk.topC2 = scaleC(lk.topC, 0.7, 0); lk.belted = true;
+    lk.bottom = pick(['skirt', 'long']); lk.botC = hx(pick(['#101010', '#2a2a30', '#e8e0d0']));
+  } else if (outfit === 'mini') {
+    lk.top = pick(['jacket', 'tee']); lk.topC = hx(pick(['#101010', '#f0f0f0', '#e8a0b4', '#c8b8e8', '#3a3a3a', '#b81428', '#d8c8a8']));
+    lk.topC2 = hx(pick(['#f0f0f0', '#101010', '#c0a060']));
+    lk.bottom = 'skirt'; lk.botC = hx(pick(['#101010', '#3a2a50', '#e8e0d0', '#7a1a2a', '#2a3a5a', '#c8b090']));
+    lk.boots = chance(0.5);
+  } else if (outfit === 'office') {
+    lk.top = 'jacket'; lk.topC = hx(pick(['#1a1a20', '#2e2e36', '#e8e0d0', '#3a2a2a', '#1a2440']));
+    lk.topC2 = hx('#f0ece4'); lk.bottom = 'skirt'; lk.botC = lk.topC; lk.hairStyle = pick(['bun', 'pony', 'bob', 'long']);
+  } else if (outfit === 'street') {
+    lk.top = pick(['hoodie', 'tee', 'jacket']); lk.topC = hx(pick(['#f0f0f0', '#101010', '#e8a0b4', '#b8a8e8', '#a8d8c8', '#f0d060']));
+    lk.topC2 = hx(pick(['#101010', '#f0f0f0'])); lk.bottom = pick(['shorts', 'pants', 'skirt']); lk.botC = hx(pick(['#2a3a5a', '#101010', '#e8e0d0', '#5a6a7a']));
+    lk.heels = false; lk.hair = hx(pick(['#e890b0', '#b8a0e0', '#e4d8bc', '#16100e', '#a8d0e8'])); lk.hairHi = scaleC(lk.hair, 1.3, 0);
+    lk.phones = chance(0.4) ? 'over' : lk.phones;
+  } else {
+    lk.top = 'kimono'; lk.bottom = 'none'; lk.topC = hx(pick(['#1a2a5a', '#e8a0b4', '#f0f0f0', '#5a1a2a', '#2a5a4a'])); lk.topC2 = hx(pick(['#f0c040', '#e04060', '#f0f0f0', '#80c0f0']));
+    lk.hairStyle = pick(['bun', 'bun', 'hime']); lk.heels = false;
+  }
+  if (T.weather === 'snow' && outfit !== 'trench') { lk.top = 'coat'; lk.topC = hx(pick(['#f0ece4', '#c8a878', '#2a2a2e', '#e8a0b4', '#8a1a2a'])); lk.topC2 = scaleC(lk.topC, 0.75, 0); lk.scarf = hx(pick(['#f0f0f0', '#c02030', '#d8c8a8'])); lk.fur = chance(0.4); }
+  lk.legC = lk.bottom === 'pants' || lk.bottom === 'long' ? lk.legC : chance(0.45) ? hx(pick(['#141414', '#2a2020', '#3a3030'])) : lk.skin;
+  lk.shoes = lk.boots ? hx(pick(['#101010', '#3a2418', '#e8e0d0'])) : lk.heels ? hx(pick(['#101010', '#b81428', '#d8bc94', '#f0f0f0', '#c8a060'])) : hx(pick(['#f0f0f0', '#101010', '#e8a0b4']));
+  lk.h = chance(0.55) ? 11 : 10;
+  lk.clutch = chance(0.3);
 }
 
 // ---------- the person ------------------------------------------------------------
@@ -2902,6 +3261,7 @@ class Person {
     if ((T.weather === 'rain' && chance(0.85)) || (T.weather === 'snow' && chance(0.45))) return 'umbrella';
     if (k === 'child') return wpick([[6, 'none'], [1.5, 'balloon'], [1.5, 'icecream'], [1, 'toy']]);
     if (k === 'elder') return wpick([[3, 'cane'], [3, 'none'], [1.5, 'shopping'], [1, 'bag']]);
+    if (this.look.glam) return wpick([[3, this.look.clutch ? 'clutch' : 'none'], [2.5, 'phone'], [1, 'shopping'], [0.8, 'boba'], [0.6, 'drink'], [0.4, 'flowers'], [0.4, 'icecream'], [0.4, 'crepe']]);
     return wpick([[7, 'none'], [4.5, 'phone'], [1.2, 'cig'], [1.1, 'food'], [1.2, 'drink'], [1.2, 'bag'], [1, 'shopping'], [0.9, 'briefcase'],
       [0.5, 'icecream'], [0.4, 'crepe'], [0.4, 'camera'], [0.4, 'suitcase'], [0.3, 'flowers'], [0.5, 'boba'], [0.3, 'leash']]);
   }
@@ -3027,7 +3387,7 @@ class Person {
     const walking = this.state === 'walk' || this.state === 'cross';
     const C_ = {
       skin: L(lk.skin), hair: L(lk.hair), top: L(lk.topC), top2: L(lk.topC2), bot: L(lk.botC), shoe: L(lk.shoes), leg: L(lk.legC),
-      pack: L(lk.packC), dark: L(hx('#141016')),
+      pack: L(lk.packC), dark: L(hx('#141016')), hairHi: L(lk.hairHi || scaleC(lk.hair, 1.4, 0)),
     };
     C_.sleeve = scaleC(C_.top, 0.72, 0);
     if (side) this.drawSide(P, gm, C_, L, walking);
@@ -3100,13 +3460,15 @@ class Person {
     if (hat === 'cap') { fillRow(rHair, '▄', L(lk.topC2)); P(H(F + 1), rHair, '▂', scaleC(L(lk.topC2), 0.7, 0)); }
     else if (hat === 'beanie') { P(H(0), rHair, '▟', C_.pack); for (let i = 1; i < F; i++) P(H(i), rHair, '█', C_.pack); P(H(F), rHair, '▙', C_.pack); P(H(1), rHair - 1, '▄', L(lk.topC2)); }
     else if (hat === 'hat' || hat === 'bucket') { P(H(-1), rHair, '▁', L(lk.topC2)); fillRow(rHair, hat === 'hat' ? '▆' : '▅', L(lk.topC2)); P(H(F + 1), rHair, '▁', L(lk.topC2)); if (hat === 'hat') fillRow(rHair - 1, '▄', L(lk.topC2), 0, F - 1); }
+    else if (hat === 'beret') { const bc = L(lk.topC2); P(H(-1), rHair, '▗', bc); fillRow(rHair, '█', bc, 0, F - 1); P(H(F), rHair, '▖', bc); P(H(0), rHair - 1, '▗', bc); P(H(1), rHair - 1, '▄', bc); }
     else if (hat === 'hood') { P(H(0), rHair, '▟', C_.top); fillRow(rHair, '█', C_.top, 1, F - 1); P(H(F), rHair, '▄', C_.top); }
     else if (hat === 'helmet') { P(H(0), rHair, '▟', L(hx('#f0f0f0'))); fillRow(rHair, '█', L(hx('#f0f0f0')), 1, F - 1); P(H(F), rHair, '▙', L(hx('#f0f0f0'))); }
     else if (hs === 'bald') { P(H(0), rHair, '▗', C_.skin); fillRow(rHair, '▄', C_.skin, 1, F); }
     else if (hs === 'spiky') { P(H(0), rHair, '▟', C_.hair); fillRow(rHair, '█', C_.hair, 1, F - 1); P(H(F), rHair, '▙', C_.hair); P(H(0), rHair - 1, '▗', C_.hair); P(H(1), rHair - 1, '▖', C_.hair); P(H(F), rHair - 1, '▗', C_.hair); }
     else if (hs === 'mohawk') { fillRow(rHair, '▄', C_.skin); P(H(1), rHair, '█', C_.hair); P(H(1), rHair - 1, '▄', C_.hair); }
     else if (hs === 'afro') { fillRow(rHair - 1, '▄', C_.hair, -1, F); fillRow(rHair, '█', C_.hair, -1, F); P(H(-1), rFace, '▜', C_.hair); }
-    else { P(H(0), rHair, '▗', C_.hair); fillRow(rHair, '▄', C_.hair, 1, F); }
+    else if (hs === 'hime') { P(H(0), rHair, '▗', C_.hair); fillRow(rHair, '█', C_.hair, 1, F); P(H(1), rHair, '▀', C_.hairHi, C_.hair); }
+    else { P(H(0), rHair, '▗', C_.hair); fillRow(rHair, '▄', C_.hair, 1, F); if (lk.glam) P(H(1), rHair, '▄', C_.hairHi); }
     if (!hat) {
       if (hs === 'bun') { P(H(0), rHair - 1, '▗', C_.hair); P(H(1), rHair - 1, '▖', C_.hair); }
       if (hs === 'pony') { P(H(-1), rFace, '▜', C_.hair); P(H(-1), rFace + 1, '▝', C_.hair); }
@@ -3115,7 +3477,8 @@ class Person {
     // ---- face ----
     const hood = hat === 'hood';
     const backC = hood ? C_.top : hs === 'bald' && !hat ? C_.skin : C_.hair;
-    P(H(0), rFace, hs === 'long' || hood ? '█' : '▛', backC, hs === 'long' || hood ? undefined : C_.skin);
+    const longish = hs === 'long' || hs === 'wavy' || hs === 'hime';
+    P(H(0), rFace, longish || hood ? '█' : '▛', backC, longish || hood ? undefined : C_.skin);
     if (hood) P(H(-1), rFace, '▐', C_.top);
     const eyeC = this.mood === 'drunk' ? L(hx('#701818')) : L(hx('#120c10'));
     // cheek (bw 3 only)
@@ -3124,10 +3487,12 @@ class Person {
       if (lk.mask) { ch = '▄'; fc = L(hx('#f2f2f2')); }
       else if (this.mood === 'drunk') { ch = '▄'; fc = L(hx('#e07070')); }
       else if (hs === 'bob' && !hat) { ch = '▀'; fc = C_.hair; }
+      else if (lk.lips) { ch = '⢀'; fc = L(lk.lips); }
+      else if (lk.beard) { ch = '▄'; fc = scaleC(C_.hair, 0.9, 0); }
       P(H(1), rFace, ch, fc, C_.skin);
     }
     // front of face: eye (braille dots) + mouth / glasses
-    let fch = lk.mask ? '▄' : '⢆', fcc = lk.mask ? L(hx('#f2f2f2')) : eyeC;
+    let fch = lk.mask ? '▄' : lk.lips ? '⠖' : lk.beard ? '⣆' : '⢆', fcc = lk.mask ? L(hx('#f2f2f2')) : eyeC;
     if (lk.glasses === '▪') { fch = '▀'; fcc = L(hx('#101010')); }
     else if (lk.glasses) { fch = '⠶'; }
     if (this.state === 'stand' && (this.stand === 'smoke' || this.hold === 'cig') && this.armUp()) fch = '⠆';
@@ -3139,7 +3504,18 @@ class Person {
     if (this.tout) fillRow(rHair, '▀', L(hx('#f4f4f4')), 0, F);
     if (this.mood === 'drunk' && lk.top === 'suit') P(H(-1), rHair, '≈', L(lk.tie));
     // long hair over the shoulders
-    if (hs === 'long' && !hat) { P(0, rT0, '▌', C_.hair, C_.top); if (!kid) P(0, rT0 + 1, '▘', C_.hair, C_.top); }
+    if (longish && (!hat || hat === 'beret')) {
+      const fl = walking ? Math.floor(this.phase * 0.5) % 3 : 0;
+      P(0, rT0, '▌', C_.hair, C_.top);
+      if (hs === 'wavy') {
+        P(-1, rT0, '▐', C_.hair); P(-1, rFace, '▐', C_.hair);
+        if (!kid) { P(0, rT0 + 1, '▌', C_.hair, C_.top); P(-1, rT0 + 1, ['▝', '▐', '▗'][fl], C_.hair); P(0, rT0 + 2, ['▘', '▖', '▘'][fl], C_.hair, C_.top); }
+      } else if (!kid) {
+        P(0, rT0 + 1, hs === 'hime' ? '▌' : '▘', C_.hair, C_.top);
+        if (walking) P(-1, rT0 + 1, ['▝', ' ', '▗'][fl], C_.hair);
+      }
+      if (lk.glam) P(0, rT0, '▌', C_.hairHi, C_.top);
+    }
 
     // ---- torso ----
     const tp = lk.top;
@@ -3163,6 +3539,13 @@ class Person {
     else if (tp === 'puffer') { for (let r = rT0; r <= rT1; r++) P(-1, r, '▐', C_.top); }
     else if (tp === 'kimono') { for (let i = 0; i <= F; i++) P(i, rT1, '▬', L(lk.topC2), C_.top); P(-1, rT0 + 1, '▐', C_.top); }
 
+    if (lk.scarf || lk.fur) {
+      const sc = lk.fur ? L(hx('#ece6dc')) : L(lk.scarf);
+      for (let i = 0; i <= F; i++) P(i, rT0, i === 0 ? '▟' : i === F ? '▙' : '▀', sc, i === 0 || i === F ? undefined : C_.top);
+      if (lk.scarf && !lk.fur && !kid) P(-1, rT0 + 1, walking && Math.floor(this.phase) % 2 ? '▝' : '▐', sc);
+    }
+    if (lk.belted && rT1 > rT0) for (let i = 0; i <= F; i++) P(i, rT1, '▄', L(lk.topC2), C_.top);
+
     // ---- back gear ----
     if (lk.back === 'pack') { P(-1, rT0, '▗', C_.pack); for (let r = rT0 + 1; r <= rT1; r++) P(-1, r, '█', C_.pack); }
     else if (lk.back === 'randoseru') { P(-1, rT0, '▐', C_.pack); P(-1, rT0 + 1, '█', C_.pack); P(-2, rT0 + 1, '▐', C_.pack); }
@@ -3184,11 +3567,25 @@ class Person {
         else if (!kid && gm.legRows >= 3) { for (let i = 0; i <= F; i++) P(i, rHip + 1, i === 0 ? '▜' : i === F ? '▛' : '█', C_.top); legStart = rHip + 1; }
       } else if (skirt) {
         P(-1, rHip, '▗', C_.bot); for (let i = 0; i <= F; i++) P(i, rHip, lk.bottom === 'pleat' ? '▓' : '█', C_.bot, lk.bottom === 'pleat' ? scaleC(C_.bot, 0.7, 0) : undefined); P(F + 1, rHip, '▖', C_.bot);
-      } else for (let i = 0; i <= F; i++) P(i, rHip, '█', C_.bot);
+      } else for (let i = 0; i <= F; i++) P(i, rHip, lk.belt ? '▀' : '█', lk.belt ? L(lk.belt) : C_.bot, lk.belt ? C_.bot : undefined);
+      // longer dresses cover the legs, the hem swings as she walks
+      if (tp === 'dress' && lk.dressLen && lk.dressLen !== 'mini' && !kid) {
+        const end = lk.dressLen === 'maxi' ? rFeet - 1 : Math.min(rFeet - 1, rHip + 1);
+        const sw = walking ? Math.floor(this.phase) % 6 < 3 : false;
+        for (let r = rHip + 1; r <= end; r++) {
+          for (let i = 0; i <= F; i++) P(i, r, '█', C_.top);
+          const last = r === end;
+          P(-1, r, last ? (sw ? '▗' : '▐') : '▐', C_.top); P(F + 1, r, last ? (sw ? '▌' : '▖') : '▌', C_.top);
+          if (last) for (let i = 0; i <= F; i++) P(i, r, '█', C_.top);
+        }
+        P(1, rHip + 1, '▀', C_.top2, C_.top);
+        legStart = end + 1;
+      }
       const pants = (lk.bottom === 'pants' || lk.bottom === 'long') && !longCoat;
       const up = pants || lk.bottom === 'shorts' ? C_.bot : C_.leg;
-      const lo = pants ? C_.bot : C_.leg;
-      this.legs(P, gm, C_, walking, lk, legStart, up, lo);
+      const lo = pants ? C_.bot : lk.boots ? C_.shoe : C_.leg;
+      if (legStart < rFeet) this.legs(P, gm, C_, walking, lk, legStart, up, lo);
+      else this.legs(P, gm, C_, walking, lk, rFeet - 1, C_.top, C_.top);
       if (longCoat && tp === 'coat' && gm.legRows >= 3) { for (let i = 0; i <= F; i++) P(i, rHip + 1, i === 0 ? '▜' : i === F ? '▛' : '█', C_.top); }
     }
     this.drawArm(P, gm, C_, L, walking);
@@ -3254,12 +3651,17 @@ class Person {
     if (front) {
       if (bw === 3) {
         P(0, rFace, lk.glasses ? '⠶' : '⠰', eyeC, C_.skin);
-        P(1, rFace, lk.mask ? '▄' : this.bubble ? '⣤' : '⣀', lk.mask ? L(hx('#f2f2f2')) : L(hx('#7a3030')), C_.skin);
+        P(1, rFace, lk.mask ? '▄' : this.bubble ? '⣤' : '⣀', lk.mask ? L(hx('#f2f2f2')) : lk.lips ? L(lk.lips) : L(hx('#7a3030')), C_.skin);
         P(2, rFace, lk.glasses ? '⠶' : '⠆', eyeC, C_.skin);
         if (lk.mask) { P(0, rFace, '⠰', eyeC, C_.skin); }
       } else { P(0, rFace, '⠰', eyeC, C_.skin); P(1, rFace, '⠆', eyeC, C_.skin); }
     } else row(rFace, '█', hs === 'bald' && !hat ? C_.skin : hat === 'hood' ? C_.top : C_.hair);
-    if (['long', 'twin', 'bob', 'afro'].includes(hs) && !hat) { P(-1, rFace, '▐', C_.hair); P(F + 1, rFace, '▌', C_.hair); if (hs === 'long') { P(-1, rT0, '▝', C_.hair); P(F + 1, rT0, '▘', C_.hair); } }
+    if (['long', 'twin', 'bob', 'afro', 'wavy', 'hime'].includes(hs) && (!hat || hat === 'beret')) {
+      P(-1, rFace, '▐', C_.hair); P(F + 1, rFace, '▌', C_.hair);
+      if (hs === 'long' || hs === 'hime') { P(-1, rT0, '▝', C_.hair); P(F + 1, rT0, '▘', C_.hair); }
+      if (hs === 'wavy') { P(-1, rT0, '▐', C_.hair); P(F + 1, rT0, '▌', C_.hair); P(-1, rT0 + 1, '▝', C_.hair); P(F + 1, rT0 + 1, '▘', C_.hair); }
+      if (lk.glam) P(0, rHair, '▄', C_.hairHi);
+    }
     if (lk.phones === 'over') { P(-1, rFace, '▐', C_.pack); P(F + 1, rFace, '▌', C_.pack); row(rHair, '▀', C_.pack); }
     // torso
     for (let r = rT0; r <= rT1; r++) row(r, '█', C_.top);
@@ -3309,6 +3711,7 @@ class Person {
       case 'briefcase': P(x - 1, y + 1, '▄', L(hx('#3a2414'))); P(x, y + 1, '▄', L(hx('#3a2414'))); P(x - 1, y + 2, '▀', L(hx('#4a2c18'))); P(x, y + 2, '▀', L(hx('#4a2c18'))); break;
       case 'flowers': P(x + 1, y - 1, '✿', L(hx('#ff6090'))); P(x + 1, y, '▼', L(hx('#60a060'))); break;
       case 'camera': P(x, y, '▪', L(hx('#202020'))); break;
+      case 'clutch': P(x, y + 1, '▄', L(this.look.packC)); P(x + 1, y + 1, '▖', L(this.look.packC)); P(x, y + 1, '▄', L(this.look.packC)); break;
       case 'suitcase': {
         const sc = c;
         P(x - 1, y, '╲', L(hx('#a0a0a0')));
@@ -3468,6 +3871,175 @@ class PixBuf {
   }
 }
 
+
+// --- pixel drawing helpers -----------------------------------------------------------
+function pbDisc(pb, cx, cy, r, c) {
+  for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++)
+    if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 0.15) pb.set(x, y, c);
+}
+function pbLine(pb, x0, y0, x1, y1, c, th = 1) {
+  const n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2) + 1;
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n;
+    if (th <= 1) pb.set(Math.round(x), Math.round(y), c); else pbDisc(pb, x, y, th / 2, c);
+  }
+}
+function pbPoly(pb, pts, c) {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  for (let y = Math.floor(y0); y <= Math.ceil(y1); y++) for (let x = Math.floor(x0); x <= Math.ceil(x1); x++) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    if (inside) pb.set(x, y, c);
+  }
+}
+
+// --- motorcycles: bike + rider (+ passenger) painted into one pixel sprite ------------------
+const MOTO_TYPES = {
+  //        w   r    rear front  colours
+  sport:   { w: 22, r: 2.6, rx: 4, fx: 17.5, cols: ['#d01c24', '#1c4cc8', '#2fae3a', '#101012', '#f0f0f0', '#f07818', '#e8c020', '#6a1aa8'] },
+  naked:   { w: 20, r: 2.6, rx: 3.6, fx: 16, cols: ['#202024', '#8a1a1a', '#2a3a6a', '#c0c4c8', '#c86a20', '#3a5a3a'] },
+  cruiser: { w: 25, r: 2.7, rx: 4, fx: 21, cols: ['#0c0c0e', '#4a0c14', '#1a2448', '#2a2a2e', '#5a4a3a'] },
+  scooter: { w: 17, r: 2.0, rx: 3.8, fx: 13.5, cols: ['#f0f0f0', '#d02020', '#202020', '#2050c0', '#e0a020', '#e888b0', '#30a0a0'] },
+  cub:     { w: 17, r: 2.4, rx: 3.6, fx: 13.6, cols: ['#c82020', '#2a5ab0', '#2a7a4a', '#e8e8e8', '#202020'] },
+  vespa:   { w: 16, r: 1.9, rx: 3.6, fx: 12.6, cols: ['#9ed8c4', '#f0e6c8', '#a8c8ec', '#d83040', '#f0d060', '#f4b8c8', '#3a4a6a'] },
+  maxi:    { w: 21, r: 2.2, rx: 4, fx: 17, cols: ['#c0c4c8', '#202024', '#f0f0f0', '#2a3a5a', '#6a6e74'] },
+};
+function buildMoto(v, T, amb) {
+  const sub = v.moto = wpick([[3, 'scooter'], [2.2, 'sport'], [1.6, 'naked'], [1.2, 'cruiser'], [1.6, 'cub'], [1.2, 'vespa'], [1.2, 'maxi']]);
+  const M = MOTO_TYPES[sub];
+  const w = M.w, h = 22, G0 = h - 1, r = M.r, yc = G0 - r + 0.3;
+  const pb = new PixBuf(w, h);
+  const A = (hex, k = 1) => scaleC(hx(hex), amb * k, 0);
+  const bodyHex = pick(M.cols);
+  const B = A(bodyHex, 0.9), Bd = A(bodyHex, 0.62), Bh = A(bodyHex, 1.12);
+  const K = A('#18181c'), Kd = A('#0c0c0e'), Mt = A('#b8bcc4', 0.85), Md = A('#6a6e76', 0.85), S = A('#1a1412');
+  const LIGHT = withE(hx('#fff4d8'), 255), TAIL = withE(hx('#ff1a1a'), 210);
+  const rx = M.rx, fx = M.fx;
+  // rider & passenger looks
+  const rider = makeLook('adult', T);
+  const helmet = A(pick(['#f0f0f0', '#101012', '#c01c24', '#e8c020', '#5a5e66', '#e888b0', '#2050c0', '#f07818']), 0.95);
+  const visor = withE(hx(pick(['#1a2a3a', '#2a1a3a', '#101018', '#3a2a10'])), 30);
+  const jacket = scaleC(rider.topC, amb * 0.85, 0);
+  const pants = scaleC(rider.botC, amb * 0.8, 0), shoe = scaleC(rider.shoes, amb * 0.8, 0), glove = A('#141414');
+  const hairC = scaleC(rider.hair, amb * 0.9, 0);
+  const longHair = rider.fem && chance(0.55);
+  // ---- bike ----
+  const wheelsAt = [[rx, yc], [fx, yc]];
+  let hip, bar, peg, lean = 0, floor = null;
+  if (sub === 'sport') {
+    pbPoly(pb, [[0.5, yc - 7.5], [8, yc - 5.5], [8, yc - 3.5], [3, yc - 5]], B);           // tail
+    pbLine(pb, 3.5, yc - 3.2, 7.5, yc - 2.2, Mt, 1.6);                                        // exhaust
+    pbLine(pb, rx, yc, 8.5, yc - 2, Md, 1.4);                                                 // swingarm
+    pbPoly(pb, [[6.5, yc - 3.8], [13, yc - 3.8], [12.5, yc - 0.2], [7.5, yc - 0.2]], K);    // engine
+    pbPoly(pb, [[9, yc - 4.5], [11, yc - 7.2], [14, yc - 7.4], [14.5, yc - 4.5]], Bh);      // tank
+    pbPoly(pb, [[12.5, yc - 6], [19.5, yc - 8.2], [21, yc - 5], [18.5, yc - 1.2], [12, yc - 1.5]], B); // fairing
+    pbLine(pb, 17, yc - 9, 19.5, yc - 8.4, withE(hx('#506070'), 20), 1);                       // screen
+    pbLine(pb, 4, yc - 6.6, 9.5, yc - 5.3, S, 1.4);                                           // seat
+    pbLine(pb, fx, yc, 16.6, yc - 5, Mt, 1.2);                                                // fork
+    pb.set(20.5, yc - 5, LIGHT); pb.set(1, yc - 7, TAIL);
+    hip = [7.5, yc - 7]; bar = [16, yc - 8]; peg = [9.5, yc - 2.5]; lean = 0.95;
+  } else if (sub === 'naked') {
+    pbPoly(pb, [[1, yc - 6.5], [7, yc - 5.5], [6.5, yc - 4], [2.5, yc - 4.8]], B);
+    pbLine(pb, 3, yc - 3, 8, yc - 2, Mt, 1.6);
+    pbLine(pb, rx, yc, 8, yc - 2, Md, 1.4);
+    pbPoly(pb, [[6, yc - 4.5], [12.5, yc - 4.5], [12, yc - 0.5], [7, yc - 0.5]], K);
+    pbLine(pb, 7.5, yc - 1.5, 11, yc - 1.5, Mt, 1);
+    pbPoly(pb, [[8, yc - 5], [9.5, yc - 8.2], [13.5, yc - 8.2], [14, yc - 5]], Bh);
+    pbLine(pb, 3.5, yc - 6.4, 8.5, yc - 6, S, 1.4);
+    pbLine(pb, fx, yc, 14.6, yc - 8, Mt, 1.2);
+    pbDisc(pb, 16.4, yc - 7.2, 1.1, LIGHT); pb.set(1, yc - 6.5, TAIL);
+    pbLine(pb, 13.5, yc - 9.6, 15, yc - 9.2, K, 1);
+    hip = [7, yc - 7]; bar = [14, yc - 9.6]; peg = [9, yc - 2.5]; lean = 0.35;
+  } else if (sub === 'cruiser') {
+    pbPoly(pb, [[0.5, yc - 3.5], [2, yc - 5.6], [6, yc - 5.6], [7.5, yc - 3]], B);        // rear fender
+    pbLine(pb, 2, yc - 1.8, 9, yc - 1.4, Mt, 1.8);                                          // pipes
+    pbLine(pb, 3, yc - 2.8, 10, yc - 2.3, Mt, 1.2);
+    pbPoly(pb, [[8.5, yc - 4.8], [13.5, yc - 4.8], [13, yc - 0.6], [9, yc - 0.6]], Mt);   // v-twin chrome
+    pbLine(pb, 10, yc - 4, 11.5, yc - 1, Md, 1);
+    pbPoly(pb, [[10.5, yc - 5], [12, yc - 7.6], [16, yc - 7.4], [16.5, yc - 5]], Bh);    // tank
+    pbLine(pb, 4.5, yc - 5.6, 10.5, yc - 5.2, S, 1.8);                                      // low seat
+    pbLine(pb, fx, yc, 16.5, yc - 9, Mt, 1.2);                                              // raked fork
+    pbPoly(pb, [[18.5, yc - 2.5], [21, yc - 3.6], [23.5, yc - 2.5]], B);                  // front fender
+    pbDisc(pb, 18.6, yc - 8.2, 1.2, LIGHT); pb.set(0.5, yc - 4.5, TAIL);
+    pbLine(pb, 16.5, yc - 9, 16, yc - 12, Mt, 1);                                           // ape bars
+    hip = [7.5, yc - 6.2]; bar = [15.6, yc - 12]; peg = [15, yc - 2]; lean = -0.2;
+  } else if (sub === 'scooter' || sub === 'cub' || sub === 'vespa' || sub === 'maxi') {
+    if (sub === 'vespa') {
+      pbDisc(pb, 3.6, yc - 2.6, 3.8, B); pbDisc(pb, 4.2, yc - 2.2, 3.6, B);
+      pbLine(pb, 1.5, yc - 4.5, 4, yc - 5.6, Bh, 1);
+    } else if (sub === 'maxi') {
+      pbPoly(pb, [[0.5, yc - 5], [10, yc - 6], [11, yc - 1.4], [2, yc - 1.4]], B);
+      pbPoly(pb, [[13, yc - 1], [14, yc - 7.5], [16.5, yc - 9], [18, yc - 4], [16, yc - 1]], B);
+      pbLine(pb, 15.5, yc - 13, 17.5, yc - 9, withE(hx('#5a6a7a'), 18), 1.2);              // tall screen
+      pb.set(17.6, yc - 5, LIGHT); pb.set(18, yc - 5, LIGHT);
+    } else {
+      pbPoly(pb, [[1, yc - 4.4], [8, yc - 5.2], [8.5, yc - 1.2], [2, yc - 1.4]], sub === 'cub' ? Bd : B);
+      if (sub === 'cub') pbLine(pb, 4.5, yc - 1, 9, yc - 1.5, Mt, 1.4);
+    }
+    // floorboard & leg shield
+    const ls = sub === 'maxi' ? null : [[10.5, yc - 1], [11.2, yc - 7.4], [13, yc - 8], [13.2, yc - 2]];
+    if (ls) pbPoly(pb, ls, sub === 'cub' ? A('#e8e0c8', 0.85) : Bh);
+    pbLine(pb, 7.5, yc - 1, 11.5, yc - 1, K, 1.2);
+    floor = [9.5, yc - 1.8];
+    pbLine(pb, 1.5, yc - 5.4, 8.5, yc - 5.6, S, 1.4);                                        // seat
+    pbLine(pb, fx, yc, fx - 1, yc - 7, Md, 1);                                                // fork
+    if (sub !== 'maxi') pbDisc(pb, 13.4, yc - 8.4, 0.9, LIGHT);
+    pb.set(0.6, yc - 4.2, TAIL);
+    if (sub === 'cub' && chance(0.5)) { pbPoly(pb, [[13.5, yc - 7.5], [16, yc - 7.5], [16, yc - 5.5], [13.8, yc - 5.5]], A('#8a8a90')); }
+    hip = [5.5, yc - 6.5]; bar = sub === 'maxi' ? [15, yc - 9.5] : [12.2, yc - 9.8]; peg = floor; lean = sub === 'maxi' ? -0.15 : 0.08;
+    // delivery box
+    if ((sub === 'scooter' || sub === 'cub') && chance(0.5)) {
+      const bc = A(pick(['#e02020', '#f0f0f0', '#20a040', '#f0a020', '#202020', '#30b0e0']), 0.9);
+      pbPoly(pb, [[-0.4, yc - 12.5], [4.4, yc - 12.5], [4.4, yc - 5.8], [-0.4, yc - 5.8]], bc);
+      pbLine(pb, 0, yc - 9.2, 4, yc - 9.2, scaleC(bc, 0.7, 0), 1);
+      v.box = true; hip = [6, yc - 6.5];
+    }
+  }
+  // ---- rider ----
+  const ang = lean, torso = 5.4;
+  const sh = [hip[0] + Math.sin(ang) * torso, hip[1] - Math.cos(ang) * torso];
+  const head = [sh[0] + Math.sin(ang) * 2.2 + 0.4, sh[1] - Math.cos(ang) * 2.2 - 0.3];
+  // passenger behind
+  if (sub !== 'cruiser' && !v.box && chance(0.18)) {
+    const pl = makeLook('adult', T), ph = [hip[0] - 3.2, hip[1] - 0.6];
+    const pang = ang * 0.8, ps = [ph[0] + Math.sin(pang) * 5, ph[1] - Math.cos(pang) * 5];
+    const pc = scaleC(pl.topC, amb * 0.8, 0), pp = scaleC(pl.botC, amb * 0.75, 0);
+    pbLine(pb, ph[0], ph[1], ph[0] + 2, ph[1] + 1.5, pp, 2); pbLine(pb, ph[0] + 2, ph[1] + 1.5, ph[0] + 1.6, ph[1] + 4, pp, 1.6);
+    pbLine(pb, ph[0], ph[1], ps[0], ps[1], pc, 2.6);
+    if (pl.fem && chance(0.6)) pbLine(pb, ps[0] - 0.8, ps[1] - 1.4, ps[0] - 2.6, ps[1] + 1.2, scaleC(pl.hair, amb * 0.9, 0), 1.4);
+    pbDisc(pb, ps[0] + Math.sin(pang) * 2 + 0.3, ps[1] - Math.cos(pang) * 2, 1.75, A(pick(['#f0f0f0', '#202020', '#e888b0', '#c0c4c8']), 0.9));
+    pbLine(pb, ps[0], ps[1] + 0.6, sh[0] - 0.5, sh[1] + 1.8, pc, 1.2);
+    v.passenger = true;
+  }
+  // legs: thigh to knee, shin to foot
+  const foot = [peg[0], peg[1]];
+  const knee = sub === 'cruiser' ? [hip[0] + 4.2, hip[1] - 0.6] : [hip[0] + 3.2 + (lean > 0.5 ? 1 : 0), hip[1] - (lean > 0.5 ? 0.6 : 0.2)];
+  pbLine(pb, hip[0], hip[1], knee[0], knee[1], pants, 2.2);
+  pbLine(pb, knee[0], knee[1], foot[0], foot[1] - 0.6, scaleC(pants, 0.85, 0), 1.7);
+  pbLine(pb, foot[0] - 0.3, foot[1], foot[0] + 1.2, foot[1], shoe, 1);
+  // torso
+  pbLine(pb, hip[0], hip[1], sh[0], sh[1], jacket, 3);
+  pbLine(pb, hip[0] - 0.8, hip[1] - 0.4, sh[0] - 0.9, sh[1] + 0.2, scaleC(jacket, 0.75, 0), 1);
+  // arm
+  const elbow = [(sh[0] + bar[0]) / 2, (sh[1] + bar[1]) / 2 + 1];
+  pbLine(pb, sh[0] + 0.4, sh[1] + 0.4, elbow[0], elbow[1], scaleC(jacket, 0.82, 0), 1.6);
+  pbLine(pb, elbow[0], elbow[1], bar[0] - 0.4, bar[1], scaleC(jacket, 0.82, 0), 1.4);
+  pb.set(bar[0], bar[1], glove);
+  // hair flowing out from under the helmet
+  if (longHair) { pbLine(pb, head[0] - 1.4, head[1] + 0.8, head[0] - 4, head[1] + 3.2, hairC, 1.6); pbLine(pb, head[0] - 3.5, head[1] + 3, head[0] - 4.8, head[1] + 4.2, hairC, 1); }
+  // helmet + visor
+  pbDisc(pb, head[0], head[1], 1.85, helmet);
+  pb.set(head[0] - 0.6, head[1] - 1.4, scaleC(helmet, 1.25, 0));
+  pb.set(Math.round(head[0] + 1.2), Math.round(head[1]), visor); pb.set(Math.round(head[0] + 1.2), Math.round(head[1] + 0.8), visor);
+  pb.set(Math.round(head[0] + 0.4), Math.round(head[1] + 1.8), scaleC(rider.skin, amb, 0));
+  v.riderLook = rider; v.longHair = longHair;
+  return { pb, w, h, wheels: wheelsAt.map(([x, y]) => [Math.round(x), Math.round(y)]), r };
+}
+
 // --- body generator -----------------------------------------------------------------
 // coordinates: x from rear (0) to front (w-1); y from top (0) down; ground at y = h-1
 function buildVehicle(kind, T) {
@@ -3485,26 +4057,75 @@ function buildVehicle(kind, T) {
   else if (kind === 'sports') { w = irnd(36, 40); h = 13; Object.assign(P, { roof: 4, belt: 8, hood: Math.floor(w * 0.34), trunk: Math.floor(w * 0.16), ws: 8, rw: 7, frontH: 8, rearH: 7 }); }
   else if (kind === 'truck') { w = irnd(52, 60); h = 24; }
   else if (kind === 'bus') { w = irnd(86, 96); h = 25; }
-  else if (kind === 'scooter') { w = 14; h = 15; }
+  else if (kind === 'moto') { w = 1; h = 1; }
+  else if (kind === 'limo') { w = irnd(64, 72); h = 15; Object.assign(P, { roof: 3, belt: 8, hood: Math.floor(w * 0.16), trunk: Math.floor(w * 0.1), ws: 6, rw: 5, frontH: 8, rearH: 8 }); }
+  else if (kind === 'ambulance') { w = irnd(44, 47); h = 19; }
+  else if (kind === 'fire') { w = irnd(60, 66); h = 23; }
   if (kind === 'taxi') col = hx(pick(['#f0c020', '#1a1a1a', '#2a5a3a', '#e8e8e8', '#e07020', '#3050a0', '#8a1a2a']));
-  if (kind === 'police') col = hx('#f0f0f0');
+  if (kind === 'police' || kind === 'ambulance') col = hx('#f2f2f0');
+  if (kind === 'fire') col = hx('#d0141c');
+  if (kind === 'limo') col = hx(wpick([[6, '#0c0c10'], [3, '#f0f0ee'], [0.6, '#f0a0c0'], [1, '#2a2a30']]));
   if (kind === 'bus') col = hx(pick(['#e8e8e0', '#e8e4d8', '#f0f0f0']));
   const body = scaleC(col, amb * 0.85, 0), bodyDk = scaleC(col, amb * 0.6, 0), bodyHi = scaleC(col, amb * 1.05, 0);
   v.col = col; v.w = w;
   const pb = new PixBuf(w, h);
   const G0 = h - 1; // ground pixel row
-  const wheelR = kind === 'bus' || kind === 'truck' ? 3.2 : kind === 'scooter' ? 2.2 : 2.6;
+  let wheelR = kind === 'bus' || kind === 'truck' || kind === 'fire' ? 3.2 : 2.6;
   const wheels = [];
-  if (kind === 'scooter') {
-    // a delivery scooter with rider
-    const c2 = hx(pick(['#d02020', '#f0f0f0', '#2050c0', '#202020', '#e0a020']));
-    const bc = scaleC(c2, amb * 0.9, 0);
-    pb.rect(3, G0 - 5, 9, 2, bc); pb.rect(9, G0 - 9, 2, 5, bc); pb.rect(10, G0 - 10, 3, 1, dark); pb.rect(2, G0 - 6, 6, 1, dark);
-    pb.rect(11, G0 - 7, 1, 1, withE(hx('#fff4d0'), 255));
-    pb.rect(1, G0 - 5, 1, 1, withE(hx('#ff2020'), 220));
-    if (chance(0.7)) { const box = scaleC(hx(pick(['#e02020', '#f0f0f0', '#20a040', '#f0a020', '#202020'])), amb, 0); pb.rect(0, G0 - 12, 5, 6, box); v.box = true; }
-    wheels.push([3, G0 - 2], [11, G0 - 2]);
-    v.rider = makeLook('adult', T); v.rider.hat = 'helmet';
+  if (kind === 'moto') {
+    const m = buildMoto(v, T, amb);
+    v.w = m.w; v.pb = m.pb;
+    // spoked wheels
+    for (const [wx, wy] of m.wheels) for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
+      const d = Math.sqrt(x * x + y * y);
+      if (d <= m.r + 0.2) m.pb.set(wx + x, wy + y, d > m.r - 0.9 ? tire : d < 0.8 ? scaleC(rim, amb, 0) : scaleC(hx('#3a3c42'), amb, 0));
+    }
+    v.wheels = m.wheels.map(([x, y]) => [x, Math.floor(y / 2)]);
+    v.spr = m.pb.compile(false); v.sprF = m.pb.compile(true);
+    v.h = v.spr.h; v.pxh = m.h;
+    return v;
+  } else if (kind === 'ambulance') {
+    // high-roof van: white, red stripe, red beacons, 救急
+    const G1 = G0 - 2, roofY = 2, hoodY = 9, ws0 = w - 12, ws1 = w - 7;
+    for (let x = 0; x < w; x++) {
+      let top = x > ws1 ? hoodY + (x > w - 2 ? 1 : 0) : x > ws0 ? Math.round(lerp(roofY, hoodY, (x - ws0) / (ws1 - ws0))) : roofY + (x < 1 ? 1 : 0);
+      for (let y = top; y <= G1; y++) pb.set(x, y, y >= G1 - 1 ? bodyDk : y === top ? bodyHi : body);
+    }
+    for (let x = ws0 + 1; x < ws1 + 1; x++) for (let y = Math.round(lerp(roofY, hoodY, (x - ws0) / (ws1 - ws0))) + 1; y < hoodY + 1; y++) pb.set(x, y, glass);
+    for (let x = ws0 - 7; x < ws0 - 1; x++) for (let y = roofY + 3; y < hoodY + 1; y++) pb.set(x, y, glass);           // cab side window
+    for (let x = 3; x < 15; x++) for (let y = roofY + 3; y < roofY + 7; y++) pb.set(x, y, scaleC(hx('#c8d4dc'), amb * 0.7, 0)); // frosted rear windows
+    const red = scaleC(hx('#d41c24'), amb, 0);
+    for (let x = 0; x < w - 1; x++) { pb.set(x, 11, red); pb.set(x, 12, red); }
+    for (let y = roofY + 1; y < G1 - 1; y++) pb.set(ws0 - 9, y, scaleC(body, 0.75, 0));                                 // side door seam
+    pb.rect(ws0 - 6, 0, 8, 2, hx('#601010')); v.bar = { x: ws0 - 6, y: 0, n: 8 };
+    pb.set(1, 1, hx('#601010')); pb.set(2, 1, hx('#601010'));
+    pb.set(w - 1, hoodY + 2, withE(hx('#fff6dc'), 255)); pb.set(w - 2, hoodY + 2, withE(hx('#fff6dc'), 255));
+    pb.set(0, 8, withE(hx('#ff1a1a'), 190)); pb.set(0, 9, withE(hx('#ff1a1a'), 190));
+    wheels.push([8, G0 - 2], [w - 10, G0 - 2]);
+    v.text = pick(['救急車', '救急', 'AMBULANCE']); v.textY = 7;
+    v.seats = [ws0 - 4]; v.glassY = roofY + 5;
+  } else if (kind === 'fire') {
+    // fire engine: cab at the front, equipment lockers, ladder on top
+    const cab = 15, G1 = G0 - 3, red = body, redDk = bodyDk;
+    for (let x = 0; x < w - cab; x++) for (let y = 7; y <= G1; y++) pb.set(x, y, y >= G1 - 1 ? redDk : red);
+    for (let x = w - cab; x < w; x++) { const top = x > w - 3 ? 6 : 4; for (let y = top; y <= G1; y++) pb.set(x, y, y >= G1 - 1 ? redDk : y === top ? bodyHi : red); }
+    for (let x = w - cab + 4; x < w - 1; x++) for (let y = 6; y < 11; y++) pb.set(x, y, glass);
+    pb.set(w - cab + 9, 6, red); pb.set(w - cab + 9, 7, red); pb.set(w - cab + 9, 8, red); pb.set(w - cab + 9, 9, red); pb.set(w - cab + 9, 10, red);
+    // lockers with roll-up shutters
+    const sh = scaleC(hx('#c8ccd2'), amb * 0.75, 0), shd = scaleC(sh, 0.75, 0);
+    for (let lx = 2; lx < w - cab - 6; lx += 9) for (let x = lx; x < lx + 7; x++) for (let y = 9; y < 15; y++) pb.set(x, y, y % 2 ? sh : shd);
+    const white = scaleC(hx('#f0f0f0'), amb * 0.9, 0);
+    for (let x = 0; x < w - 1; x++) pb.set(x, 16, white);
+    // ladder
+    const lad = scaleC(hx('#b8bcc4'), amb * 0.8, 0);
+    for (let x = 1; x < w - 6; x++) { pb.set(x, 3, lad); pb.set(x, 5, lad); if (x % 3 === 0) pb.set(x, 4, lad); }
+    for (let y = 5; y < 7; y++) { pb.set(4, y, dark); pb.set(w - cab - 4, y, dark); }
+    pb.rect(w - cab + 3, 2, 8, 2, hx('#601010')); v.bar = { x: w - cab + 3, y: 2, n: 8 };
+    pb.set(w - 1, 13, withE(hx('#fff6dc'), 255)); pb.set(w - 1, 14, withE(hx('#fff6dc'), 255));
+    pb.set(0, 9, withE(hx('#ff1a1a'), 190)); pb.set(0, 10, withE(hx('#ff1a1a'), 190));
+    wheels.push([9, G0 - 3], [17, G0 - 3], [w - 9, G0 - 3]);
+    v.text = pick(['消防', 'FIRE DEPT', '消防署', '119']); v.textY = 17;
+    v.seats = [w - cab + 6, w - cab + 11]; v.glassY = 8;
   } else if (kind === 'bus') {
     const top = 1, belt = 12, stripe = scaleC(hx(pick(['#2a8a4a', '#2050c0', '#c02030', '#e08020', '#20a0a0'])), amb, 0);
     for (let x = 0; x < w; x++) for (let y = top; y <= G0 - 3; y++) {
@@ -3575,6 +4196,7 @@ function buildVehicle(kind, T) {
     // pillars
     const bpx = Math.round((roofF + roofR) / 2);
     for (let y = roofY; y < beltY; y++) { pb.set(bpx, y, kind === 'police' ? dark : body); if (kind === 'van') pb.set(Math.round(roofR + (bpx - roofR) / 2), y, body); }
+    if (kind === 'limo') for (let px = roofR + 7; px < roofF - 5; px += 9) if (Math.abs(px - bpx) > 3) for (let y = roofY; y < beltY; y++) pb.set(px, y, body);
     // lights
     pb.set(fx, hoodY + 1, withE(hx('#fff6dc'), 255)); pb.set(fx - 1, hoodY + 1, withE(hx('#fff6dc'), 255));
     pb.set(rx, trunkY + 1, withE(hx('#ff1a1a'), 190)); pb.set(rx, trunkY + 2, withE(hx('#ff1a1a'), 190));
@@ -3582,11 +4204,13 @@ function buildVehicle(kind, T) {
     // bumpers
     for (let x = 0; x < 3; x++) pb.set(x, bot - 1, dark);
     for (let x = w - 3; x < w; x++) pb.set(x, bot - 1, dark);
-    wheels.push([Math.round(w * 0.2), G0 - 2], [Math.round(w * 0.8), G0 - 2]);
+    if (kind === 'limo') wheels.push([Math.round(P.trunk + 6), G0 - 2], [Math.round(w - P.hood + 4), G0 - 2]);
+    else wheels.push([Math.round(w * 0.2), G0 - 2], [Math.round(w * 0.8), G0 - 2]);
     // roof extras
     if (kind === 'taxi') { const tx = Math.round((roofF + roofR) / 2) - 2; pb.rect(tx, roofY - 2, 5, 2, withE(hx(pick(['#ffe8a0', '#ffffff', '#ff9a40'])), 160)); v.roofSign = { x: tx, y: roofY - 2 }; v.vacant = chance(0.6); v.ws = { x: wsStart - 2, y: beltY - 1 }; }
     if (kind === 'police') { const tx = Math.round((roofF + roofR) / 2) - 3; pb.rect(tx, roofY - 1, 6, 1, dark); v.bar = { x: tx, y: roofY - 2 }; }
     v.seats = [wsStart - 3, Math.max(roofR + 2, bpx - 3)];
+    if (kind === 'limo') { v.seats = [wsStart - 3]; for (let sx = roofR + 3; sx < wsStart - 8; sx += irnd(4, 7)) v.seats.push(sx); v.party = chance(0.5); v.chrome = true; }
     v.glassY = Math.floor((roofY + beltY) / 2);
     v.beltY = beltY; v.hoodY = hoodY; v.doorX = [bpx, Math.round((bpx + wsStart) / 2)];
     // door seams & handles
@@ -3648,8 +4272,9 @@ class Vehicle {
     this.x = this.dir > 0 ? -this.w - irnd(2, 20) : W.L.W + irnd(2, 20);
     const base = lane === 'far' ? W.L.farBase : W.L.nearBase;
     this.base = base;
-    this.vmax = kind === 'bus' || kind === 'truck' ? rnd(14, 18) : kind === 'scooter' ? rnd(18, 26) : kind === 'sports' ? rnd(24, 34) : rnd(17, 26);
-    if (kind === 'police' && chance(0.4)) { this.siren = true; this.vmax = 30; }
+    this.vmax = kind === 'bus' || kind === 'truck' || kind === 'fire' ? rnd(14, 18) : kind === 'moto' ? (this.v.moto === 'sport' ? rnd(26, 36) : this.v.moto === 'cruiser' ? rnd(16, 22) : rnd(18, 27)) : kind === 'sports' ? rnd(24, 34) : kind === 'limo' ? rnd(14, 19) : rnd(17, 26);
+    const sirenP = { police: 0.4, ambulance: 0.65, fire: 0.55 }[kind] || 0;
+    if (chance(sirenP)) { this.siren = true; this.vmax = kind === 'fire' ? 24 : 30; }
     this.speed = this.vmax * 0.9;
     this.brake = false; this.dead = false;
     this.wheel = 0;
@@ -3668,7 +4293,7 @@ class Vehicle {
     // signal
     const stopX = this.dir > 0 ? W.stopFar : W.stopNear;
     const distStop = this.dir > 0 ? stopX - fr : fr - stopX;
-    if (s.car !== 'g' && !this.siren && distStop > -1 && distStop < 70) {
+    if (s.car !== 'g' && distStop > -1 && distStop < 70) {
       if (s.car === 'r' || (s.car === 'y' && distStop > this.speed * 0.45)) target = Math.min(target, Math.max(0, (distStop - 1) * 1.6));
     }
     // leader
@@ -3698,7 +4323,7 @@ class Vehicle {
   // headlight beams: a soft cone lying on the asphalt in front of the car
   drawBeam(g, t) {
     const W = this.W, L = W.L;
-    const sc = this.kind === 'scooter', big = this.kind === 'bus' || this.kind === 'truck';
+    const sc = this.kind === 'moto', big = this.kind === 'bus' || this.kind === 'truck' || this.kind === 'fire';
     const len = sc ? 15 : big ? 34 : 28;
     const K = W.T.beamK * (sc ? 0.75 : 1) * (W.T.wet ? 1.25 : 1);
     const col = sc ? hx('#fff4dc') : this.kind === 'sports' ? hx('#e8f0ff') : hx('#ffe9bc');
@@ -3714,6 +4339,16 @@ class Vehicle {
         const k = fall * Math.exp(-dy * dy * 1.6) * 0.5 * K;
         if (k < 0.008) continue;
         g.glow(xx, yy, col, k, k * 160);
+      }
+    }
+    // emergency lights wash over the street
+    if (this.siren) {
+      const ph = Math.floor(t * 5) % 2, police = this.kind === 'police';
+      const col = police ? (ph ? hx('#ff2020') : hx('#2050ff')) : (ph ? hx('#ff1818') : hx('#ff5030'));
+      const cx = this.x + this.w / 2, R0 = 30;
+      if (police || ph) for (let yy = L.walkTop; yy <= L.roadBot + 1; yy++) for (let xx = Math.floor(cx - R0); xx <= cx + R0; xx++) {
+        const d = Math.hypot((xx - cx) / R0, (yy - this.base) / 16);
+        if (d < 1) g.glow(xx, yy, col, (1 - d) * (1 - d) * 0.16, 0);
       }
     }
     // tail/brake light wash behind
@@ -3775,12 +4410,35 @@ class Vehicle {
     const spin = Math.floor(this.wheel) % 4;
     for (const [wx, wy] of v.wheels) {
       const xx = X(wx), yy = y0 + wy;
+      if (this.kind === 'moto') continue;
       g.put(xx, yy, G(['┼', '╳', '┼', '╳'][spin]), scaleC(hx('#b0b4bc'), 0.8, 0), hx('#141416'));
     }
     // indicator when stopping at curb
     if (this.blinker && Math.floor(t * 3) % 2) g.put(this.dir > 0 ? x0 + spr.w - 1 : x0, y0 + spr.h - 3, G('▪'), hx('#ffa020', 255));
-    // scooter rider
-    if (this.kind === 'scooter') this.drawRider(g, t, x0, y0, spr);
+    // emergency beacons, lettering, siren call
+    if (v.bar && (this.kind === 'ambulance' || this.kind === 'fire')) {
+      const on = Math.floor(t * 7) % 2, by = y0 + Math.floor(v.bar.y / 2);
+      for (let i = 0; i < v.bar.n; i++) {
+        const lit = this.siren ? ((i < v.bar.n / 2) === !!on) : false;
+        g.put(X(v.bar.x + i), by, G('▄'), lit ? hx('#ff1414', 255) : hx('#5a1010'));
+      }
+    }
+    if (v.text && (this.kind === 'ambulance' || this.kind === 'fire')) {
+      const tw = textWidth(v.text), ty = y0 + Math.floor(v.textY / 2);
+      const cx = this.kind === 'fire' ? (this.dir > 0 ? x0 + Math.floor((spr.w - 15 - tw) / 2) : x0 + 15 + Math.floor((spr.w - 15 - tw) / 2)) : x0 + Math.floor((spr.w - tw) / 2) + (this.dir > 0 ? -3 : 3);
+      const bgc = g.getBg(cx, ty);
+      g.text(cx, ty, v.text, this.kind === 'fire' ? hx('#f4f4f4') : scaleC(hx('#d41c24'), 0.9, 0), bgc);
+    }
+    if (this.kind === 'limo') {
+      if (v.party && W.T.time !== 'dusk') {
+        const gy = y0 + Math.floor(v.glassY / 2), hue = (t * 40) % 360;
+        for (let dx = 2; dx < spr.w - 2; dx++) { const i = gy * g.w + X(dx); if (g.inb(X(dx), gy) && cB(g.bg[i]) > cR(g.bg[i]) && lum(g.bg[i]) < 0.25) g.bg[i] = hsl(hue + dx * 4, 0.7, 0.22, 60); }
+      }
+    }
+    if (this.siren && (this.kind === 'ambulance' || this.kind === 'fire' || this.kind === 'police')) {
+      const call = { ambulance: 'ピーポー ピーポー', fire: 'ウーー カンカン', police: 'ウーー ウーー' }[this.kind];
+      if (Math.floor(t * 1.5) % 2) g.text(x0 + Math.floor(spr.w / 2) - Math.floor(textWidth(call) / 2), y0 - 2, call, hx('#ff6060', 180));
+    }
   }
   drawRider(g, t, x0, y0, spr) {
     const lk = this.v.rider, X = (dx) => (this.dir > 0 ? x0 + dx : x0 + spr.w - 1 - dx);
@@ -3848,28 +4506,30 @@ class Cyclist {
 // ============================================================================
 
 class World {
-  constructor(cols, rows, seed) {
+  constructor(cols, rows, seed, over = {}) {
     this.seed = seed;
     R = mulberry32(seed);
     const L = this.L = makeLayout(cols, rows);
-    const T = this.T = makeTheme();
+    const T = this.T = makeTheme(over);
     T.beamK = T.time === 'dusk' ? 0.6 : 1;
     this.sg = new Grid(cols, rows); this.g = new Grid(cols, rows); this.dots = new Dots(this.g);
     for (const k of ['decor', 'props', 'fgProps', 'doors', 'ashtrays', 'vending', 'benches', 'touts', 'cooks', 'steamVents', 'smokeVents',
       'lightSpill', 'litWindows', 'lamps', 'busQueue', 'fx', 'people', 'vehicles', 'cyclists', 'dogs', 'buildings', 'avLights']) this[k] = [];
-    genSky(this);
-    genSkyline(this);
-    if (T.train) genViaduct(this);
-    genCity(this);
-    genGround(this);
-    genPoles(this);
-    genTrees(this);
-    genSignals(this);
-    genBusStop(this);
-    bakeLight(this);
-    bakeAscii(this);
-    this.decor.push(new WindowLife(this));
-    this.weather = new Weather(this);
+    const S = (k) => subSeed(this, k);
+    S('sky'); genSky(this);
+    S('skyline'); genSkyline(this);
+    S('viaduct'); if (T.train) genViaduct(this);
+    S('city'); genCity(this);
+    S('podspace'); genPodspace(this);
+    S('ground'); genGround(this);
+    S('poles'); genPoles(this);
+    S('trees'); genTrees(this);
+    S('signals'); genSignals(this);
+    S('bus'); genBusStop(this);
+    S('light'); bakeLight(this);
+    S('ascii'); bakeAscii(this);
+    S('life'); this.decor.push(new WindowLife(this));
+    S('weather'); this.weather = new Weather(this);
     // runtime randomness from here on (people, cars)
     R = Math.random;
     this.signal = makeSignal();
@@ -3973,7 +4633,10 @@ class World {
 
   spawnVehicle(lane, init) {
     const T = this.T;
-    let kind = wpick([[10, 'sedan'], [6, 'kei'], [5, 'hatch'], [5, 'taxi'], [3, 'van'], [1.5, 'sports'], [1.2, 'truck'], [0.6, 'police'], [3, 'scooter']]);
+    let kind = wpick([[10, 'sedan'], [6, 'kei'], [5, 'hatch'], [5, 'taxi'], [3, 'van'], [1.5, 'sports'], [1.2, 'truck'], [0.6, 'police'], [4.5, 'moto'],
+      [0.35, 'ambulance'], [0.22, 'fire'], [T.time === 'dusk' ? 0.2 : 0.45, 'limo']]);
+    // only one emergency vehicle on the street at a time
+    if ((kind === 'ambulance' || kind === 'fire') && this.vehicles.some((o) => o.kind === 'ambulance' || o.kind === 'fire')) kind = 'sedan';
     if (T.time === 'late') kind = wpick([[4, 'taxi'], [3, kind]]);
     const v = new Vehicle(this, lane, kind);
     if (!init) {
@@ -4122,7 +4785,7 @@ class World {
     for (const d of this.decor) d.draw(g, t, dt);
     drawWires(this, g, t);
     if (this.T.wet) this.drawReflections(g, t);
-    for (const v of this.vehicles) if (v.kind !== 'scooter' || true) v.drawBeam(g, t);
+    for (const v of this.vehicles) v.drawBeam(g, t);
     // depth-sorted entities
     const ents = [];
     for (const p of this.props) ents.push([p.y, 0, p]);
@@ -4338,47 +5001,119 @@ class Weather {
 // ============================================================================
 //  app: canvas, sizing, loop, input
 // ============================================================================
+const TIME_LABEL = { dusk: ['黄昏', 'dusk'], night: ['夜', 'night'], late: ['深夜', 'late night'] };
+const WX_LABEL = { clear: ['晴れ', 'clear'], rain: ['雨', 'rain'], snow: ['雪', 'snow'], sakura: ['桜', 'sakura'] };
 const App = {
-  zoom: 1, paused: false,
+  zoomStep: 0, paused: false, over: {},
   init() {
     this.canvas = document.getElementById('c');
     try { this.r = new Renderer(this.canvas); }
     catch (e) { document.getElementById('err').style.display = 'block'; console.error(e); return; }
     const params = new URLSearchParams(location.search);
     this.fixedSeed = params.get('seed');
-    this.make(this.fixedSeed ? hashStr(this.fixedSeed) : (Math.random() * 2 ** 32) >>> 0);
+    if (TIMES.includes(params.get('time'))) this.over.time = params.get('time');
+    if (WEATHERS.includes(params.get('weather'))) this.over.weather = params.get('weather');
+    this.make(this.fixedSeed ? hashStr(this.fixedSeed) : this.newSeed());
     addEventListener('resize', () => { clearTimeout(this.rt); this.rt = setTimeout(() => this.make(this.world.seed), 250); });
-    this.canvas.addEventListener('click', () => this.make((Math.random() * 2 ** 32) >>> 0));
+    // every action works with the mouse (menu buttons) and the keyboard
+    const act = {
+      time: () => this.cycleTime(), weather: () => this.cycleWeather(), street: () => this.newStreet(), random: () => this.randomAll(),
+      zin: () => this.zoomBy(1), zout: () => this.zoomBy(-1), pause: () => this.togglePause(), full: () => this.toggleFull(), hide: () => this.toggleMenu(),
+    };
+    this.act = act;
+    for (const b of document.querySelectorAll('#menu [data-act]')) {
+      b.addEventListener('click', (e) => { e.stopPropagation(); act[b.dataset.act](); b.blur(); });
+    }
+    this.canvas.addEventListener('click', () => this.wake());
+    this.canvas.addEventListener('dblclick', () => act.full());
     addEventListener('keydown', (e) => {
-      if (e.key === ' ') { this.paused = !this.paused; e.preventDefault(); }
-      else if (e.key === 'r' || e.key === 'R' || e.key === 'Enter') this.make((Math.random() * 2 ** 32) >>> 0);
-      else if (e.key === '+' || e.key === '=') { this.zoom = Math.min(2.2, this.zoom * 1.15); this.make(this.world.seed); }
-      else if (e.key === '-' || e.key === '_') { this.zoom = Math.max(0.5, this.zoom / 1.15); this.make(this.world.seed); }
-      else if (e.key === 'f' || e.key === 'F') { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.(); else document.exitFullscreen?.(); }
-      else if (e.key === 'h' || e.key === 'H') document.getElementById('hud').classList.toggle('off');
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const map = { t: 'time', w: 'weather', n: 'street', r: 'random', enter: 'random', '+': 'zin', '=': 'zin', '-': 'zout', '_': 'zout', ' ': 'pause', p: 'pause', f: 'full', h: 'hide' };
+      const a = map[k];
+      if (!a) return;
+      e.preventDefault();
+      this.flash(a); act[a]();
     });
+    const fsEv = () => this.syncMenu();
+    document.addEventListener('fullscreenchange', fsEv); document.addEventListener('webkitfullscreenchange', fsEv);
     this.last = performance.now();
     requestAnimationFrame((ts) => this.frame(ts));
   },
+  newSeed() { return (Math.random() * 2 ** 32) >>> 0; },
+  // fade out, rebuild, fade in
+  transition(fn) {
+    if (this.busy) return;
+    this.busy = true;
+    this.canvas.classList.add('fade');
+    setTimeout(() => { fn(); this.canvas.classList.remove('fade'); this.busy = false; }, 280);
+  },
+  cycleTime() {
+    const cur = this.world.T.time;
+    this.over.time = TIMES[(TIMES.indexOf(cur) + 1) % TIMES.length];
+    this.transition(() => this.make(this.world.seed));
+  },
+  cycleWeather() {
+    const cur = this.world.T.weather;
+    this.over.weather = WEATHERS[(WEATHERS.indexOf(cur) + 1) % WEATHERS.length];
+    this.transition(() => this.make(this.world.seed));
+  },
+  newStreet() { // new shops & people, keep the time and weather
+    this.over = { time: this.world.T.time, weather: this.world.T.weather };
+    this.transition(() => this.make(this.newSeed()));
+  },
+  randomAll() { this.over = {}; this.transition(() => this.make(this.newSeed())); },
+  // zoom moves the cell size in whole device pixels, so every step is visible
+  cellSize(step) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), vw = innerWidth, vh = innerHeight;
+    const H = Math.round(vh * dpr), Wd = Math.round(vw * dpr);
+    const base = Math.max(5, Math.round(clamp(vh / 112, 6, 13) * dpr));
+    const lo = Math.max(4, Math.round(5 * dpr)), hi = Math.max(lo, Math.min(Math.floor(H / 70), Math.floor(Wd / 180 / 0.55)));
+    const chd = clamp(base + step * Math.max(1, Math.round(base * 0.1)), lo, hi);
+    return { chd, base, dpr, H, Wd };
+  },
+  zoomBy(d) {
+    const cur = this.cellSize(this.zoomStep).chd;
+    let s = this.zoomStep + d;
+    for (let i = 0; i < 6 && this.cellSize(s).chd === cur; i++) s += d; // skip steps that change nothing
+    if (this.cellSize(s).chd === cur) return;
+    this.zoomStep = s; this.make(this.world.seed);
+  },
+  togglePause() { this.paused = !this.paused; this.syncMenu(); },
+  isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); },
+  toggleFull() {
+    const d = document, el = d.documentElement;
+    if (!this.isFull()) (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+    else (d.exitFullscreen || d.webkitExitFullscreen || (() => {})).call(d);
+  },
+  toggleMenu() { document.getElementById('menu').classList.toggle('mini'); this.wake(); },
+  wake() { if (window.__wake) window.__wake(); },
+  flash(a) { for (const b of document.querySelectorAll(`#menu [data-act="${a}"]`)) { b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 220); } this.wake(); },
+  syncMenu() {
+    if (!this.world) return;
+    const T = this.world.T, $ = (id) => document.getElementById(id);
+    const tl = TIME_LABEL[T.time], wl = WX_LABEL[T.weather];
+    $('vTime').textContent = tl[0] + ' ' + tl[1];
+    $('vWx').textContent = wl[0] + ' ' + wl[1];
+    const cs = this.cellSize(this.zoomStep);
+    $('vZoom').textContent = Math.round(100 * cs.chd / cs.base) + '%';
+    $('vPause').textContent = this.paused ? 'play' : 'pause';
+    $('vFull').textContent = this.isFull() ? 'exit fullscreen' : 'fullscreen';
+    $('seed').textContent = '#' + this.world.seed.toString(36);
+  },
   make(seed) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const vw = innerWidth, vh = innerHeight;
-    let cellH = clamp(vh / 112, 6, 13) / this.zoom;
-    if (vw / (cellH * 0.55) < 180) cellH = Math.max(4.5, vw / 180 / 0.55);
-    if (vh / cellH < 78) cellH = vh / 78;
-    const chd = Math.max(5, Math.round(cellH * dpr)), cwd = Math.max(3, Math.round(chd * 0.55));
-    const W = Math.round(vw * dpr), H = Math.round(vh * dpr);
+    const { chd: chd0, H, Wd: W } = this.cellSize(this.zoomStep);
+    const chd = Math.max(5, chd0), cwd = Math.max(3, Math.round(chd * 0.55));
     const cols = Math.ceil(W / cwd), rows = Math.ceil(H / chd);
     this.r.setup(cols, rows, cwd, chd, W, H);
     this.canvas.style.width = vw + 'px'; this.canvas.style.height = vh + 'px';
     const t0 = performance.now();
-    this.world = new World(cols, rows, seed);
+    this.world = new World(cols, rows, seed, this.over);
     // warm up a few seconds so the street is alive from the first frame
     for (let i = 0; i < 40; i++) this.world.update(1 / 20);
-    const T = this.world.T;
-    const label = { dusk: '黄昏 dusk', night: '夜 night', late: '深夜 late night' }[T.time] + ' · ' + { clear: '晴れ clear', rain: '雨 rain', snow: '雪 snow', sakura: '桜 sakura' }[T.weather];
-    document.getElementById('cond').textContent = label;
-    document.getElementById('seed').textContent = '#' + seed.toString(36);
+    this.world.render(this.world.t, 0);
+    this.syncMenu();
     console.log(`street ${cols}x${rows}, gen ${(performance.now() - t0).toFixed(0)}ms`);
   },
   frame(ts) {
@@ -4407,10 +5142,20 @@ const App = {
   } catch (e) { /* offline: fall back to system fonts */ }
   App.init();
   const boot = document.getElementById('boot'); boot.style.opacity = 0; setTimeout(() => boot.remove(), 900);
-  const hud = document.getElementById('hud');
-  hud.classList.add('show');
-  let hideT = setTimeout(() => hud.classList.remove('show'), 7000);
-  addEventListener('mousemove', () => { hud.classList.add('show'); clearTimeout(hideT); hideT = setTimeout(() => hud.classList.remove('show'), 3000); });
+  // the menu fades away when the mouse rests, and comes back on any movement
+  const menu = document.getElementById('menu');
+  let idleT;
+  const sleep = () => {
+    if (menu.matches(':hover')) { idleT = setTimeout(sleep, 1500); return; }
+    menu.classList.add('idle'); document.body.classList.add('idle');
+  };
+  window.__wake = (ms = 3500) => {
+    menu.classList.remove('idle'); document.body.classList.remove('idle');
+    clearTimeout(idleT); idleT = setTimeout(sleep, typeof ms === 'number' ? ms : 3500);
+  };
+  addEventListener('mousemove', () => window.__wake());
+  addEventListener('pointerdown', () => window.__wake());
+  window.__wake(8000);
 })();
 </script>
 </body>

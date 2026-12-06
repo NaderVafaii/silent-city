@@ -22,16 +22,23 @@ function makeLayout(W, H) {
   return L;
 }
 
-function makeTheme() {
+const TIMES = ['dusk', 'night', 'late'];
+const WEATHERS = ['clear', 'rain', 'snow', 'sakura'];
+function makeTheme(over = {}) {
   const T = {};
-  T.time = wpick([[2, 'dusk'], [6, 'night'], [2, 'late']]);
-  T.weather = wpick([[52, 'clear'], [26, 'rain'], [9, 'snow'], [13, 'sakura']]);
-  if (T.weather === 'sakura' && T.time === 'late' && chance(0.5)) T.time = 'night';
-  T.wet = T.weather === 'rain' || (T.weather === 'clear' && chance(0.3));
-  T.moon = T.weather === 'clear' || T.weather === 'sakura' ? chance(0.75) : false;
-  T.moonPhase = rnd(0.15, 1);
-  T.train = chance(0.5);
-  T.tower = chance(0.35);
+  // every random draw happens up front, so overriding time or weather leaves
+  // the rest of the city exactly as it was
+  const time = wpick([[2, 'dusk'], [6, 'night'], [2, 'late']]);
+  const weather = wpick([[52, 'clear'], [26, 'rain'], [9, 'snow'], [13, 'sakura']]);
+  const rLate = R(), rWet = R(), rMoon = R(), moonPhase = rnd(0.15, 1), train = chance(0.5), tower = chance(0.35);
+  T.time = over.time || time;
+  T.weather = over.weather || weather;
+  if (!over.time && T.weather === 'sakura' && T.time === 'late' && rLate < 0.5) T.time = 'night';
+  T.wet = T.weather === 'rain' || (T.weather === 'clear' && rWet < 0.3);
+  T.moon = T.weather === 'clear' || T.weather === 'sakura' ? rMoon < 0.75 : false;
+  T.moonPhase = moonPhase;
+  T.train = train;
+  T.tower = tower;
   T.hue = rnd(0, 360); // global accent hue for the skyline glow
   const skies = {
     dusk: ['#0e1a40', '#2a2456', '#6a3a72', '#d0667a', '#f6a96a'],
