@@ -7,7 +7,7 @@ zips the page in as an asset and signs with apksig. Needs Java 11+ and python3.
 
     node build.js && python3 android/build.py   ->  android/silent-city-tv.apk
 
-Not built or tried on a device yet.
+Checked with apksig and androguard; not yet tried on a real device.
 """
 import os, shutil, struct, subprocess, sys, urllib.request, zipfile
 
@@ -17,7 +17,7 @@ CACHE = os.path.join(HERE, '.cache')
 OUT = os.path.join(HERE, 'silent-city-tv.apk')
 PACKAGE = 'io.github.nadervafaii.silentcity'
 VERSION_CODE, VERSION_NAME = 1, '1.0'
-MIN_SDK, TARGET_SDK = 21, 30
+MIN_SDK, TARGET_SDK = 24, 30  # Android 7+: a v2 signature is enough
 MAVEN = 'https://repo1.maven.org/maven2/'
 DEPS = {
     'android.jar': 'org/robolectric/android-all/11-robolectric-6757853/android-all-11-robolectric-6757853.jar',
@@ -190,7 +190,10 @@ def main():
   signer = os.path.join(work, 'signer')
   os.makedirs(signer)
   run('javac', '-nowarn', '-cp', apksig_jar, '-d', signer, os.path.join(HERE, 'Sign.java'))
-  run('java', '-cp', signer + os.pathsep + apksig_jar, 'Sign', unsigned, OUT, ks, pw)
+  # v2 signature only (Android 7+). apksig 2.3, the one on Maven Central,
+  # can't make v1 signatures on new JDKs; its classes still need this export.
+  opens = ['--add-exports', 'java.base/sun.security.x509=ALL-UNNAMED']
+  run('java', *opens, '-cp', signer + os.pathsep + apksig_jar, 'Sign', unsigned, OUT, ks, pw)
   print('built', os.path.relpath(OUT, ROOT), os.path.getsize(OUT) // 1024, 'KB')
 
 

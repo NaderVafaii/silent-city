@@ -43,7 +43,9 @@ You can also put the settings in the URL:
 
 - The screen saver runs the page with `?tv=1`: no menu, live time, a new street every 15 minutes (`&rotate=minutes`, `0` turns it off) and at most 30 frames a second (`&fps=`).
 - When you open it as an app, the remote works: **OK** random · **▲** time · **▼** weather · **▶** new street · **◀** live · **Back** closes it. The arrow keys also work in a browser.
-- To build it: `node build.js && python3 android/build.py` makes `android/silent-city-tv.apk`. You need Java and Python, not the Android SDK. *The APK has not been built or tried on a device yet.*
+- **Download:** [`android/silent-city-tv.apk`](android/silent-city-tv.apk) (Android 7 or newer). Copy it to the box (a USB stick and a file manager work) and install it, allowing installs from that app if asked. Then choose **Silent City** under Settings → Device Preferences → Screen saver.
+- The page inside the app is a copy taken when the APK was built. Changes to the website reach the TV only with a new APK.
+- To build it: `node build.js && python3 android/build.py`. You need Java and Python, not the Android SDK. The signing key is made on the first build and kept in `android/.cache/` (not in git). An APK signed with a different key can't update the installed one: uninstall the old one first.
 
 ## How it works
 

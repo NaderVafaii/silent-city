@@ -7,7 +7,7 @@ import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
 import java.util.Collections;
 
-/** Signs (v1 + v2) and verifies an APK with apksig. Usage: Sign in.apk out.apk keystore.p12 password */
+/** Signs an APK (v2 scheme, Android 7+) with apksig and verifies it. Usage: Sign in.apk out.apk keystore.p12 password */
 public class Sign {
   public static void main(String[] a) throws Exception {
     char[] pass = a[3].toCharArray();
@@ -19,7 +19,7 @@ public class Sign {
     ApkSigner.SignerConfig sc = new ApkSigner.SignerConfig.Builder("silentcity", key, Collections.singletonList(cert)).build();
     new ApkSigner.Builder(Collections.singletonList(sc))
         .setInputApk(new File(a[0])).setOutputApk(new File(a[1]))
-        .setV1SigningEnabled(true).setV2SigningEnabled(true)
+        .setV1SigningEnabled(false).setV2SigningEnabled(true)
         .build().sign();
     ApkVerifier.Result r = new ApkVerifier.Builder(new File(a[1])).build().verify();
     System.out.println("verified=" + r.isVerified() + " v1=" + r.isVerifiedUsingV1Scheme() + " v2=" + r.isVerifiedUsingV2Scheme());
