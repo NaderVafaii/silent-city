@@ -45,7 +45,7 @@ You can also put the settings in the URL:
 - When you open it as an app, the remote works: **OK** random · **▲** time · **▼** weather · **▶** new street · **◀** live · **Back** closes it. The arrow keys also work in a browser.
 - **Download:** [`android/silent-city-tv.apk`](android/silent-city-tv.apk) (Android 7 or newer). Copy it to the box (a USB stick and a file manager work) and install it, allowing installs from that app if asked. Then choose **Silent City** under Settings → Device Preferences → Screen saver.
 - The page inside the app is a copy taken when the APK was built. Changes to the website reach the TV only with a new APK.
-- To build it: `node build.js && python3 android/build.py`. You need Java and Python, not the Android SDK. The signing key is made on the first build and kept in `android/.cache/` (not in git). An APK signed with a different key can't update the installed one: uninstall the old one first.
+- To build it: `node build.js && python3 android/build.py`. You need Java and Python, not the Android SDK. It is signed with `android/signing.p12`. The key is in git but locked with a password only the owner has. Give the password with `SILENTCITY_KEY_PASS=…` or type it in when asked. Every new version must be signed with this key, or the TV won't install it over the old one.
 
 ## How it works
 

@@ -9,7 +9,7 @@ zips the page in as an asset and signs with apksig. Needs Java 11+ and python3.
 
 Checked with apksig and androguard; not yet tried on a real device.
 """
-import os, shutil, struct, subprocess, sys, urllib.request, zipfile
+import getpass, os, shutil, struct, subprocess, sys, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -182,8 +182,14 @@ def main():
     add('AndroidManifest.xml', binary_xml(manifest_tree()))
     add('classes.dex', open(dex, 'rb').read())
     add('assets/index.html', open(page, 'rb').read())
-  # signing key: kept out of git (android/.cache); made on first build
-  ks, pw = os.path.join(CACHE, 'silentcity.p12'), 'silentcity'
+  # signing key: android/signing.p12 is in git, locked with a password only the
+  # owner has (SILENTCITY_KEY_PASS, or typed in). Every version must be signed
+  # with it, or the TV won't install it over the old one.
+  ks = os.path.join(HERE, 'signing.p12')
+  if os.path.exists(ks):
+    pw = os.environ.get('SILENTCITY_KEY_PASS') or getpass.getpass('signing key password: ')
+  else:  # no key yet: make a throwaway one
+    ks, pw = os.path.join(CACHE, 'silentcity.p12'), 'silentcity'
   if not os.path.exists(ks):
     run('keytool', '-genkeypair', '-keystore', ks, '-storetype', 'PKCS12', '-alias', 'silentcity', '-keyalg', 'RSA',
         '-keysize', '2048', '-validity', '10000', '-dname', 'CN=Silent City', '-storepass', pw, '-keypass', pw)
