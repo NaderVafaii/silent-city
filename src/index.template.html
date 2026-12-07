@@ -34,6 +34,14 @@
   #menu a.on .dot { display: inline; animation: beat 2s ease-in-out infinite; }
   #menu a.on #vLive { color: #d8dcf0; }
   @keyframes beat { 50% { opacity: .25; } }
+  /* tv mode (?tv=1, used by the Android TV screen saver): no menu, no cursor */
+  body.tv #menu { display: none; }
+  body.tv, body.tv * { cursor: none !important; }
+  #hint { position: fixed; left: 14px; bottom: 10px; z-index: 5; display: none; color: #9aa0b4; font: 500 12px/1.5 "JetBrains Mono", ui-monospace, monospace;
+    letter-spacing: .04em; text-shadow: 0 0 6px #000, 0 0 3px #000, 0 0 1px #000; transition: opacity 1s ease; }
+  #hint .k { color: #ff6fbf; }
+  body.remote #hint { display: block; }
+  #hint.gone { opacity: 0; }
   #menu .show-mini { display: none; }
   #menu.mini .full-only { display: none; }
   #menu.mini .show-mini { display: inline; }
@@ -55,6 +63,7 @@
   </div>
   <a data-act="hide" class="show-mini" title="show the menu"><span class="k">H</span> menu</a>
 </div>
+<div id="hint"><span class="k">OK</span> random · <span class="k">▲</span> time · <span class="k">▼</span> weather · <span class="k">▶</span> new street · <span class="k">◀</span> live</div>
 <div id="err">This needs WebGL. Please open it in a recent Chrome, Edge, Firefox or Safari.</div>
 <script>
 /*__SCRIPTS__*/

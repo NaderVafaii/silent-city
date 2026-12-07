@@ -37,6 +37,14 @@ You can also put the settings in the URL:
 - `&live=1` turns on live mode (`&live=0` turns it off).
 - `&weather=clear|rain|snow|sakura` sets the weather.
 
+## On an Android TV box, as the screen saver
+
+`android/` holds a small Android TV app. It shows the street as the TV's screen saver (Settings → Device Preferences → Screen saver → **Silent City**) and as an app you can open from the home screen. The page is bundled inside the app, so it works offline.
+
+- The screen saver runs the page with `?tv=1`: no menu, live time, a new street every 15 minutes (`&rotate=minutes`, `0` turns it off) and at most 30 frames a second (`&fps=`).
+- When you open it as an app, the remote works: **OK** random · **▲** time · **▼** weather · **▶** new street · **◀** live · **Back** closes it. The arrow keys also work in a browser.
+- To build it: `node build.js && python3 android/build.py` makes `android/silent-city-tv.apk`. You need Java and Python, not the Android SDK. *The APK has not been built or tried on a device yet.*
+
 ## How it works
 
 The scene is a grid of text cells, about 320×110 on a 1080p screen. It is drawn with WebGL from a glyph atlas. The renderer combines several kinds of characters:

@@ -525,8 +525,22 @@ const App = {
     this.fixedSeed = params.get('seed');
     if (TIMES.includes(params.get('time'))) this.over.time = params.get('time');
     if (WEATHERS.includes(params.get('weather'))) this.over.weather = params.get('weather');
+    // tv mode (the Android TV screen saver): no menu, follows the clock,
+    // a new street every few minutes, and a frame cap to go easy on small boxes
+    this.tv = params.get('tv') !== null && params.get('tv') !== '0';
+    if (this.tv) {
+      document.body.classList.add('tv');
+      this.fpsCap = +params.get('fps') || 30;
+      const every = params.get('rotate') !== null ? +params.get('rotate') : 15;
+      if (every > 0) setInterval(() => { if (!this.paused) this.randomAll(); }, every * 60e3);
+      if (params.get('remote') !== null) { // opened from the app: show the remote keys for a while
+        document.body.classList.add('remote');
+        const hint = document.getElementById('hint'), show = () => { hint.classList.remove('gone'); clearTimeout(this.hintT); this.hintT = setTimeout(() => hint.classList.add('gone'), 6000); };
+        show(); addEventListener('keydown', show);
+      }
+    }
     let stored = null; try { stored = localStorage.getItem('silentcity.live'); } catch (e) { /* private mode */ }
-    this.live = params.get('live') !== null ? params.get('live') !== '0' : !this.over.time && stored === '1';
+    this.live = params.get('live') !== null ? params.get('live') !== '0' : this.tv || (!this.over.time && stored === '1');
     if (this.live) this.over.time = liveTime();
     // in live mode, check the clock and move to the next part of the day when it comes
     setInterval(() => this.tickLive(), 1000);
@@ -546,7 +560,9 @@ const App = {
     addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
-      const map = { t: 'time', w: 'weather', n: 'street', r: 'random', enter: 'random', l: 'live', '+': 'zin', '=': 'zin', '-': 'zout', '_': 'zout', ' ': 'pause', p: 'pause', f: 'full', h: 'hide' };
+      const map = { t: 'time', w: 'weather', n: 'street', r: 'random', enter: 'random', l: 'live',
+        '+': 'zin', '=': 'zin', '-': 'zout', '_': 'zout', ' ': 'pause', p: 'pause', f: 'full', h: 'hide',
+        arrowup: 'time', arrowdown: 'weather', arrowright: 'street', arrowleft: 'live' }; // arrows: a TV remote's d-pad
       const a = map[k];
       if (!a) return;
       e.preventDefault();
@@ -657,6 +673,7 @@ const App = {
     console.log(`street ${cols}x${rows}, gen ${(performance.now() - t0).toFixed(0)}ms`);
   },
   frame(ts) {
+    if (this.fpsCap && ts - this.last < 1000 / this.fpsCap - 3) { requestAnimationFrame((t) => this.frame(t)); return; }
     const dt = Math.min(0.05, (ts - this.last) / 1000);
     this.last = ts;
     if (this.world && !this.paused) {
