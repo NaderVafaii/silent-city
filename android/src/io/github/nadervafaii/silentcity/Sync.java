@@ -44,8 +44,11 @@ final class Sync {
   static final String FOLDER = "PGBOLWZHCWP1ZQQ7";
   static final String LIST_URL = "https://podspace.pod.ir/api/folders/" + FOLDER + "/children?size=100";
   static final String FILE_URL = "https://podspace.pod.ir/api/files/";
-  // the page as it is on GitHub right now (the branch the site is built from)
-  static final String PAGE_URL = "https://raw.githubusercontent.com/NaderVafaii/silent-city/claude/ascii-street-scene-t8e7jl/index.html";
+  // the page as it is on GitHub right now: the branch's latest commit, then the file
+  // from exactly that commit (the plain branch address can be 5 minutes old)
+  static final String BRANCH = "claude/ascii-street-scene-t8e7jl";
+  static final String HEAD_URL = "https://api.github.com/repos/NaderVafaii/silent-city/commits/" + BRANCH;
+  static final String RAW = "https://raw.githubusercontent.com/NaderVafaii/silent-city/";
   static final int MAX_W = 1920, MAX_H = 1080, MAX_PHOTOS = 200;
   static final long MAX_FILE = 60L << 20, MAX_PAGE = 8L << 20;
   static final String[] IMAGE_EXT = {"jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "avif"};
@@ -167,10 +170,27 @@ final class Sync {
     if (servedDownloaded) prefs(c).edit().putInt("pageTries", 0).apply();
   }
 
+  /** Where the newest page is: index.html at the branch's latest commit, or at the branch itself. */
+  static String pageUrl() {
+    try {
+      HttpURLConnection h = open(HEAD_URL);
+      h.setRequestProperty("Accept", "application/vnd.github.sha");
+      if (h.getResponseCode() == 200) {
+        String sha = new String(readAll(h.getInputStream(), 1024), "UTF-8").trim();
+        h.disconnect();
+        if (sha.matches("[0-9a-f]{40}")) return RAW + sha + "/index.html";
+      } else {
+        h.disconnect();
+      }
+    } catch (IOException e) {
+      // the API out of reach or over its limit: use the branch
+    }
+    return RAW + BRANCH + "/index.html";
+  }
+
   /** Download the page from GitHub; if it differs from what the app has, keep it and say so. */
   private static boolean syncPage(Context c) throws IOException {
-    HttpURLConnection h = open(PAGE_URL + "?t=" + System.currentTimeMillis()); // past the 5-minute cache
-    h.setRequestProperty("Cache-Control", "no-cache");
+    HttpURLConnection h = open(pageUrl());
     int code = h.getResponseCode();
     if (code != 200) {
       h.disconnect();

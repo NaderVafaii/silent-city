@@ -65,7 +65,7 @@ You can also put the settings in the URL:
   - A file named like `name.no.jpg` is skipped.
   - If the folder is empty or cannot be reached, the street is shown instead.
 - **Updates without a new APK:**
-  - Each time the app opens or the screen saver starts (and every 30 minutes while it runs, or on **Fetch now**), the app downloads the page as it is on GitHub right now (`index.html` on this branch) and the photos.
+  - Each time the app opens or the screen saver starts (and every 30 minutes while it runs, or on **Fetch now**), the app downloads the page as it is on GitHub right now (`index.html` at the latest commit of this branch, so no cache delay) and the photos.
   - It shows what it already has first. If the page on GitHub is different, it switches to it; push a change and the TV picks it up the next time it shows the street.
   - If the download fails, it keeps showing the last page it got, or the one built into it.
   - A page that arrives cut off is not used. If a downloaded page fails to start three times, the app goes back to the one built into it.
