@@ -7,7 +7,7 @@
 //    photos()  JSON list of cached photos [{src, bg, name, w, h}]
 //    refresh() fetch new photos and the newest page now
 //    status()  JSON {busy, lastOk, lastTry, error, photos, page, build, version}
-//    ready()   this page started fine (the app keeps a page only if it does)
+//    ready()   this page started fine (a downloaded page that never does is dropped)
 //  and calls window.SC_onSync(status) after every fetch.
 // ============================================================================
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -137,7 +137,7 @@ const TVApp = {
       this.el.photos.addEventListener('click', tap);
       try { if (sessionStorage.getItem('sc.updated')) { sessionStorage.removeItem('sc.updated'); this.toast('نسخه‌ی تازه‌ی سایلنت سیتی آمد'); } } catch (e) { /* none */ }
     }
-    if (this.bridge && this.bridge.ready) try { this.bridge.ready(String(SC_BUILD)); } catch (e) { /* old app */ }
+    if (this.bridge && this.bridge.ready) try { this.bridge.ready(); } catch (e) { /* old app */ }
   },
 
   setQuality() {
@@ -242,7 +242,10 @@ const TVApp = {
     this.status = this.readStatus();
     this.renderPanel();
   },
-  closePanel() { this.panelOn = false; document.body.classList.remove('panel'); this.showHint(4000); },
+  closePanel() {
+    this.panelOn = false; document.body.classList.remove('panel'); this.showHint(4000);
+    if (this.reloadLater) this.reload();
+  },
   panelKey(k) {
     const rows = this.rows(), n = rows.length, r = rows[this.focus];
     if (k === 'back' || k === 'menu') { this.closePanel(); return true; }
@@ -299,9 +302,8 @@ const TVApp = {
   onSync(st) {
     this.status = st;
     if (this.panelOn) this.renderPanel();
-    if (st && st.pageChanged) { // a newer page: load it
-      try { sessionStorage.setItem('sc.updated', '1'); } catch (e) { /* none */ }
-      setTimeout(() => location.reload(), 400);
+    if (st && st.pageChanged) { // the page on GitHub changed: show it (after the settings are closed, unless asked for)
+      if (this.panelOn && !this.manual) this.reloadLater = true; else this.reload();
       return;
     }
     if (st && st.photosChanged) { this.loadPhotos(); this.applyMode(); }
@@ -309,6 +311,11 @@ const TVApp = {
       this.manual = false;
       this.toast(st && st.ok ? 'به‌روز است · ' + fa(this.photos.length) + ' عکس' : 'دریافت نشد، اتصال را ببین');
     }
+  },
+
+  reload() {
+    try { sessionStorage.setItem('sc.updated', '1'); } catch (e) { /* none */ }
+    setTimeout(() => location.reload(), 400);
   },
 
   // -- photos -----------------------------------------------------------------

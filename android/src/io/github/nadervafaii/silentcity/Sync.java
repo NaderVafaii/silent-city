@@ -25,6 +25,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -33,8 +34,8 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * Fetches in the background: the photos of the public podspace folder, and a
- * newer Silent City page from GitHub. What is already cached is shown first;
+ * Fetches in the background: the photos of the public podspace folder, and the
+ * Silent City page as it is on GitHub now. What is already cached is shown first;
  * open pages hear about new things through window.SC_onSync(status).
  */
 final class Sync {
@@ -43,19 +44,15 @@ final class Sync {
   static final String FOLDER = "PGBOLWZHCWP1ZQQ7";
   static final String LIST_URL = "https://podspace.pod.ir/api/folders/" + FOLDER + "/children?size=100";
   static final String FILE_URL = "https://podspace.pod.ir/api/files/";
-  // a newer page is taken from whichever of these has the newest build stamp
-  static final String[] PAGE_URLS = {
-      "https://nadervafaii.github.io/silent-city/index.html",
-      "https://raw.githubusercontent.com/NaderVafaii/silent-city/claude/ascii-street-scene-t8e7jl/index.html",
-      "https://raw.githubusercontent.com/NaderVafaii/silent-city/HEAD/index.html",
-  };
+  // the page as it is on GitHub right now (the branch the site is built from)
+  static final String PAGE_URL = "https://raw.githubusercontent.com/NaderVafaii/silent-city/claude/ascii-street-scene-t8e7jl/index.html";
   static final int MAX_W = 1920, MAX_H = 1080, MAX_PHOTOS = 200;
   static final long MAX_FILE = 60L << 20, MAX_PAGE = 8L << 20;
   static final String[] IMAGE_EXT = {"jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "avif"};
 
   private static volatile boolean busy;
   private static final Set<WebView> views = Collections.newSetFromMap(new WeakHashMap<WebView, Boolean>());
-  private static long bundled = -1;
+  private static volatile boolean servedDownloaded;
 
   // ---------------------------------------------------------------------------
   static void watch(WebView v) { views.add(v); }
@@ -135,7 +132,6 @@ final class Sync {
       o.put("error", p.getString("error", ""));
       o.put("photos", p.getInt("photos", 0));
       o.put("page", usePage(c) ? "downloaded" : "bundled");
-      o.put("build", Math.max(bundledBuild(c), usePage(c) ? p.getLong("pageBuild", 0) : 0));
       o.put("pageChanged", pageChanged);
       o.put("photosChanged", photosChanged);
     } catch (JSONException e) {
@@ -145,98 +141,60 @@ final class Sync {
   }
 
   // -- the page ---------------------------------------------------------------
-  /** The build stamp a page carries: <!--sc-build:1797098540844--> */
-  static long buildOf(String html) {
-    int i = html.indexOf("<!--sc-build:");
-    if (i < 0) return 0;
-    i += 13;
-    int j = i;
-    while (j < html.length() && j < i + 19 && Character.isDigit(html.charAt(j))) j++;
-    try {
-      return j > i ? Long.parseLong(html.substring(i, j)) : 0;
-    } catch (NumberFormatException e) {
-      return 0;
-    }
-  }
-
-  /** Only a whole page made for this app replaces the one we have. */
+  /** A whole page: it arrived complete (a cut download or an error page is not used). */
   static boolean validPage(String html) {
-    return html.length() > 100_000 && buildOf(html) > 0 && html.contains("SilentCityApp") && html.trim().endsWith("</html>");
+    return html.length() > 20_000 && html.contains("<canvas") && html.trim().endsWith("</html>");
   }
 
-  static synchronized long bundledBuild(Context c) {
-    if (bundled < 0) {
-      bundled = 0;
-      try (InputStream in = c.getAssets().open("index.html")) {
-        byte[] head = new byte[256];
-        int n = in.read(head);
-        if (n > 0) bundled = buildOf(new String(head, 0, n, "UTF-8"));
-      } catch (IOException e) {
-        // no asset: keep 0
-      }
-    }
-    return bundled;
-  }
-
-  /** The downloaded page is used if it is newer than the bundled one and has not failed to start three times. */
+  /** The last downloaded page is shown unless it failed to start three times in a row. */
   static boolean usePage(Context c) {
-    SharedPreferences p = prefs(c);
-    return pageFile(c).isFile() && p.getLong("pageBuild", 0) > bundledBuild(c) && p.getInt("pageTries", 0) < 3;
+    return pageFile(c).isFile() && prefs(c).getInt("pageTries", 0) < 3;
   }
 
   static InputStream openPage(Context c) throws IOException {
     if (usePage(c)) {
       SharedPreferences p = prefs(c);
       p.edit().putInt("pageTries", p.getInt("pageTries", 0) + 1).commit();
+      servedDownloaded = true;
       return new FileInputStream(pageFile(c));
     }
+    servedDownloaded = false;
     return c.getAssets().open("index.html");
   }
 
-  /** The page started (it calls this once its scripts ran): it can be kept. */
-  static void pageReady(Context c, String build) {
-    try {
-      SharedPreferences p = prefs(c);
-      if (Long.parseLong(build) == p.getLong("pageBuild", -1)) p.edit().putInt("pageTries", 0).apply();
-    } catch (NumberFormatException e) {
-      // not a number: ignore
-    }
+  /** The page started (it calls this once its scripts ran): the downloaded one is fine. */
+  static void pageReady(Context c) {
+    if (servedDownloaded) prefs(c).edit().putInt("pageTries", 0).apply();
   }
 
+  /** Download the page from GitHub; if it differs from what the app has, keep it and say so. */
   private static boolean syncPage(Context c) throws IOException {
-    SharedPreferences p = prefs(c);
-    long current = Math.max(bundledBuild(c), usePage(c) ? p.getLong("pageBuild", 0) : 0);
-    String best = null;
-    long bestBuild = current;
-    for (int i = 0; i < PAGE_URLS.length; i++) {
-      try {
-        HttpURLConnection h = open(PAGE_URLS[i]);
-        String etag = p.getString("etag" + i, null);
-        if (etag != null) h.setRequestProperty("If-None-Match", etag);
-        int code = h.getResponseCode();
-        if (code != 200) {
-          h.disconnect();
-          continue;
-        }
-        String html = new String(readAll(h.getInputStream(), MAX_PAGE), "UTF-8");
-        String tag = h.getHeaderField("ETag");
-        h.disconnect();
-        long b = buildOf(html);
-        if (validPage(html) && b > bestBuild) {
-          best = html;
-          bestBuild = b;
-        }
-        if (tag != null) p.edit().putString("etag" + i, tag).apply();
-      } catch (IOException e) {
-        // try the next source
+    HttpURLConnection h = open(PAGE_URL + "?t=" + System.currentTimeMillis()); // past the 5-minute cache
+    h.setRequestProperty("Cache-Control", "no-cache");
+    int code = h.getResponseCode();
+    if (code != 200) {
+      h.disconnect();
+      return false;
+    }
+    byte[] body = readAll(h.getInputStream(), MAX_PAGE);
+    h.disconnect();
+    if (!validPage(new String(body, "UTF-8"))) return false;
+    File f = pageFile(c);
+    if (f.isFile()) {
+      if (Arrays.equals(body, readFile(f))) return false; // the same as last time
+    } else {
+      try (InputStream in = c.getAssets().open("index.html")) {
+        if (Arrays.equals(body, readAll(in, MAX_PAGE))) return false; // the same as the one in the app
       }
     }
-    if (best == null) return false;
-    File f = pageFile(c);
     f.getParentFile().mkdirs();
-    writeAtomic(f, best.getBytes("UTF-8"));
-    p.edit().putLong("pageBuild", bestBuild).putInt("pageTries", 0).commit();
+    writeAtomic(f, body);
+    prefs(c).edit().putInt("pageTries", 0).commit();
     return true;
+  }
+
+  static byte[] readFile(File f) throws IOException {
+    return readAll(new FileInputStream(f), MAX_PAGE);
   }
 
   // -- photos -----------------------------------------------------------------

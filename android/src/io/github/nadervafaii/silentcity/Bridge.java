@@ -23,7 +23,11 @@ final class Bridge {
 
   /** The page's scripts ran: a downloaded page that gets here is kept. */
   @JavascriptInterface
-  public void ready(String build) { Sync.pageReady(ctx, build); }
+  public void ready() { Sync.pageReady(ctx); }
+
+  /** The same, as the 2.0 page calls it. */
+  @JavascriptInterface
+  public void ready(String ignored) { Sync.pageReady(ctx); }
 
   @JavascriptInterface
   public String version() {

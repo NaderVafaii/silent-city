@@ -39,9 +39,9 @@ You can also put the settings in the URL:
 
 ## On an Android TV box: screen saver, app and photo frame
 
-`android/` holds a small Android TV app (version 2.0). It shows the street as the TV's screen saver (Settings → Device Preferences → Screen saver → **Silent City**) and as an app you open from the home screen.
+`android/` holds a small Android TV app (version 2.1). It shows the street as the TV's screen saver (Settings → Device Preferences → Screen saver → **Silent City**) and as an app you open from the home screen.
 
-- **Download:** [`android/silent-city-tv.apk`](android/silent-city-tv.apk) (Android 7 or newer). Copy it to the box (a USB stick and a file manager work) and install it, allowing installs from that app if asked. It installs over version 1.0 and keeps nothing from it. Then choose **Silent City** under Settings → Device Preferences → Screen saver.
+- **Download:** [`android/silent-city-tv.apk`](android/silent-city-tv.apk) (Android 7 or newer). Copy it to the box (a USB stick and a file manager work) and install it, allowing installs from that app if asked. It installs over the older versions. Then choose **Silent City** under Settings → Device Preferences → Screen saver.
 - **Settings** live in the app, not in the screen saver. Open the app and press **OK**. Use **▲▼** to choose a row and **◀ ▶** or **OK** to change it; **Back** closes the panel. They are:
   - **Show:** Silent City, or photos.
   - **Each photo:** 10 s to 5 min.
@@ -65,9 +65,10 @@ You can also put the settings in the URL:
   - A file named like `name.no.jpg` is skipped.
   - If the folder is empty or cannot be reached, the street is shown instead.
 - **Updates without a new APK:**
-  - The app shows what it already has, then fetches in the background. That happens when the app opens, when the screen saver starts, every 30 minutes while it runs, and when you choose **Fetch now**.
-  - It fetches new photos and also a newer page from GitHub (the site, then this branch, then the default branch). A page is used only if it is complete and its build stamp (`<!--sc-build:…-->`, written by `node build.js`) is newer than the one the app has.
-  - If a downloaded page fails to start three times, the app goes back to the page built into it.
+  - Each time the app opens or the screen saver starts (and every 30 minutes while it runs, or on **Fetch now**), the app downloads the page as it is on GitHub right now (`index.html` on this branch) and the photos.
+  - It shows what it already has first. If the page on GitHub is different, it switches to it; push a change and the TV picks it up the next time it shows the street.
+  - If the download fails, it keeps showing the last page it got, or the one built into it.
+  - A page that arrives cut off is not used. If a downloaded page fails to start three times, the app goes back to the one built into it.
 - **To build it:** `node build.js && python3 android/build.py`. You need Java and Python, not the Android SDK. The icon and banner are in `android/res/`.
 - **Signing:** the APK is signed with `android/signing.p12`. The key is in git but locked with a password only the owner has. Give the password with `SILENTCITY_KEY_PASS=…` or type it in when asked. Every new version must be signed with this key, or the TV won't install it over the old one.
 - The page alone works in a browser too: `index.html?tv=1&remote=1` shows the TV version, settings panel included. The arrow keys, Enter and Esc stand in for the remote.

@@ -22,7 +22,6 @@ public class MainActivity extends Activity {
     super.onCreate(state);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     build();
-    Sync.start(this, 10 * 60 * 1000L);
   }
 
   private void build() {
@@ -83,6 +82,7 @@ public class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     web.onResume();
+    Sync.start(this, 15 * 1000L); // each time it is shown: the newest page and photos
     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);

@@ -7,8 +7,8 @@ import android.webkit.WebView;
 
 /**
  * The screen saver. Android TV lists it under Settings > Device Preferences >
- * Screen saver. It shows what it has at once, then looks for new photos and a
- * newer page, and again every 30 minutes. Any key on the remote ends it; the
+ * Screen saver. It shows what it has at once, then fetches the page from
+ * GitHub and the photos, and again every 30 minutes. Any key on the remote ends it; the
  * settings are only in the app.
  */
 public class SilentCityDream extends DreamService {
@@ -18,7 +18,7 @@ public class SilentCityDream extends DreamService {
   private final Runnable resync = new Runnable() {
     @Override
     public void run() {
-      Sync.start(SilentCityDream.this, 60 * 1000L);
+      Sync.start(SilentCityDream.this, 15 * 1000L);
       handler.postDelayed(this, RESYNC);
     }
   };
