@@ -525,23 +525,13 @@ const App = {
     this.fixedSeed = params.get('seed');
     if (TIMES.includes(params.get('time'))) this.over.time = params.get('time');
     if (WEATHERS.includes(params.get('weather'))) this.over.weather = params.get('weather');
-    // tv mode (the Android TV screen saver): no menu, follows the clock,
-    // a new street every few minutes, and a frame cap to go easy on small boxes
-    this.tv = params.get('tv') !== null && params.get('tv') !== '0';
-    if (this.tv) {
-      document.body.classList.add('tv');
-      this.fpsCap = +params.get('fps') || 30;
-      const every = params.get('rotate') !== null ? +params.get('rotate') : 15;
-      if (every > 0) setInterval(() => { if (!this.paused) this.randomAll(); }, every * 60e3);
-      if (params.get('remote') !== null) { // opened from the app: show the remote keys for a while
-        document.body.classList.add('remote');
-        const hint = document.getElementById('hint'), show = () => { hint.classList.remove('gone'); clearTimeout(this.hintT); this.hintT = setTimeout(() => hint.classList.add('gone'), 6000); };
-        show(); addEventListener('keydown', show);
-      }
-    }
     let stored = null; try { stored = localStorage.getItem('silentcity.live'); } catch (e) { /* private mode */ }
-    this.live = params.get('live') !== null ? params.get('live') !== '0' : this.tv || (!this.over.time && stored === '1');
+    this.live = params.get('live') !== null ? params.get('live') !== '0' : !this.over.time && stored === '1';
     if (this.live) this.over.time = liveTime();
+    // tv mode (the Android TV app and screen saver): no menu; the app's own
+    // settings (tv.js) decide time, weather, zoom, quality and photos
+    this.tv = params.get('tv') !== null && params.get('tv') !== '0';
+    if (this.tv) { document.body.classList.add('tv'); TVApp.pre(this, params); }
     // in live mode, check the clock and move to the next part of the day when it comes
     setInterval(() => this.tickLive(), 1000);
     this.make(this.fixedSeed ? hashStr(this.fixedSeed) : this.newSeed());
@@ -560,6 +550,11 @@ const App = {
     addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
+      if (this.tv) { // the app in a browser: keys act like the remote; the screen saver takes none
+        const rk = { arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right', enter: 'ok', ' ': 'ok', escape: 'back', backspace: 'back', m: 'menu', contextmenu: 'menu' }[k];
+        if (rk && TVApp.remoteOn) { e.preventDefault(); this.remote(rk); }
+        return;
+      }
       const map = { t: 'time', w: 'weather', n: 'street', r: 'random', enter: 'random', l: 'live',
         '+': 'zin', '=': 'zin', '-': 'zout', '_': 'zout', ' ': 'pause', p: 'pause', f: 'full', h: 'hide',
         arrowup: 'time', arrowdown: 'weather', arrowright: 'street', arrowleft: 'live' }; // arrows: a TV remote's d-pad
@@ -572,7 +567,11 @@ const App = {
     document.addEventListener('fullscreenchange', fsEv); document.addEventListener('webkitfullscreenchange', fsEv);
     this.last = performance.now();
     requestAnimationFrame((ts) => this.frame(ts));
+    if (this.tv) TVApp.post();
   },
+  // a TV remote key from the Android app: up down left right ok menu back.
+  // Returns true if the page used it (an unused back closes the app).
+  remote(k) { return TVApp.key(k); },
   newSeed() { return (Math.random() * 2 ** 32) >>> 0; },
   // fade out, rebuild, fade in
   transition(fn) {
@@ -598,7 +597,7 @@ const App = {
   },
   tickLive() {
     if (!this.world) return;
-    if (this.live) {
+    if (this.live && !this.hidden) {
       const lt = liveTime();
       if (lt !== this.world.T.time && !this.busy) { this.over.time = lt; this.transition(() => this.make(this.world.seed)); }
     }
@@ -614,7 +613,7 @@ const App = {
     this.over = { time: this.world.T.time, weather: this.world.T.weather };
     this.transition(() => this.make(this.newSeed()));
   },
-  randomAll() { this.over = this.live ? { time: liveTime() } : {}; this.transition(() => this.make(this.newSeed())); },
+  randomAll() { this.over = this.tv ? TVApp.over() : this.live ? { time: liveTime() } : {}; this.transition(() => this.make(this.newSeed())); },
   // zoom moves the cell size in whole device pixels, so every step is visible
   cellSize(step) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2), vw = innerWidth, vh = innerHeight;
@@ -665,7 +664,7 @@ const App = {
     const t0 = performance.now();
     this.world = new World(cols, rows, seed, this.over);
     const T = this.world.T;
-    this.r.glowK = T.glowK; this.r.grade = T.grade || [1, 0, 0, 0]; this.r.emK = T.emK;
+    this.r.glowK = T.glowK; this.r.grade = T.grade || [1, 0, 0, 0]; this.r.emK = T.emK; this.r.lite = !!this.lite;
     // warm up a few seconds so the street is alive from the first frame
     for (let i = 0; i < 40; i++) this.world.update(1 / 20);
     this.world.render(this.world.t, 0);
@@ -676,11 +675,11 @@ const App = {
     if (this.fpsCap && ts - this.last < 1000 / this.fpsCap - 3) { requestAnimationFrame((t) => this.frame(t)); return; }
     const dt = Math.min(0.05, (ts - this.last) / 1000);
     this.last = ts;
-    if (this.world && !this.paused) {
+    if (this.world && !this.paused && !this.hidden) {
       this.world.update(dt);
       this.world.render(this.world.t, dt);
     }
-    if (this.world) this.r.draw(this.world.g, ts / 1000);
+    if (this.world && !this.hidden) this.r.draw(this.world.g, ts / 1000);
     requestAnimationFrame((t) => this.frame(t));
   },
 };

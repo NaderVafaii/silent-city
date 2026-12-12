@@ -354,7 +354,7 @@ class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
     this.tAtlas = this.tex(); this.tGlyph = this.tex(); this.tFg = this.tex(); this.tBg = this.tex();
     this.fbos = [];
-    this.glowK = 1.0; this.grade = [1, 0, 0, 0]; this.emK = 1;
+    this.glowK = 1.0; this.grade = [1, 0, 0, 0]; this.emK = 1; this.lite = false;
   }
   program(vs, fs) {
     const gl = this.gl;
@@ -451,26 +451,40 @@ class Renderer {
     gl.uniform1f(P.u.uGlowK, this.glowK);
     gl.uniform1f(P.u.uEmK, this.emK);
     gl.uniform4f(P.u.uGrade, this.grade[0], this.grade[1], this.grade[2], this.grade[3]);
-    // 1) emissive pass at half resolution
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fE.f);
-    gl.viewport(0, 0, this.fE.w, this.fE.h);
-    gl.uniform1f(P.u.uMode, 1);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-    // 2) blur chain: tight glow at 1/4, wide haze at 1/10
-    this.blur(this.fE, this.fA, 1, 0, 1);
-    this.blur(this.fA, this.fB, 0, 1, 1);
-    this.blur(this.fB, this.fA, 2, 0, 1);
-    this.blur(this.fA, this.fB, 0, 2, 1);
-    this.blur(this.fB, this.fC, 1, 0, 1);
-    this.blur(this.fC, this.fD, 0, 1, 1);
-    this.blur(this.fD, this.fC, 2.2, 0, 1);
-    this.blur(this.fC, this.fD, 0, 2.2, 1);
+    let glow = this.fB;
+    if (this.lite) {
+      // light mode (slow TV boxes): emissive pass straight at 1/4, one blur each
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fA.f);
+      gl.viewport(0, 0, this.fA.w, this.fA.h);
+      gl.uniform1f(P.u.uMode, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      this.blur(this.fA, this.fB, 1.5, 0, 1);
+      this.blur(this.fB, this.fA, 0, 1.5, 1);
+      this.blur(this.fA, this.fC, 2, 0, 1);
+      this.blur(this.fC, this.fD, 0, 2.2, 1);
+      glow = this.fA;
+    } else {
+      // 1) emissive pass at half resolution
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fE.f);
+      gl.viewport(0, 0, this.fE.w, this.fE.h);
+      gl.uniform1f(P.u.uMode, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      // 2) blur chain: tight glow at 1/4, wide haze at 1/10
+      this.blur(this.fE, this.fA, 1, 0, 1);
+      this.blur(this.fA, this.fB, 0, 1, 1);
+      this.blur(this.fB, this.fA, 2, 0, 1);
+      this.blur(this.fA, this.fB, 0, 2, 1);
+      this.blur(this.fB, this.fC, 1, 0, 1);
+      this.blur(this.fC, this.fD, 0, 1, 1);
+      this.blur(this.fD, this.fC, 2.2, 0, 1);
+      this.blur(this.fC, this.fD, 0, 2.2, 1);
+    }
     // 3) final
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.vw, this.vh);
     gl.useProgram(P.p);
     bindT(0, this.tAtlas, 'uAtlas'); bindT(1, this.tGlyph, 'uGlyph'); bindT(2, this.tFg, 'uFg'); bindT(3, this.tBg, 'uBg');
-    bindT(4, this.fB.t, 'uGlow'); bindT(5, this.fD.t, 'uGlow2');
+    bindT(4, glow.t, 'uGlow'); bindT(5, this.fD.t, 'uGlow2');
     gl.uniform1f(P.u.uMode, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }

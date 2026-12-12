@@ -3,11 +3,12 @@
 
 No Android SDK is needed: it compiles against the Android framework jar from
 Maven Central, dexes with dx, writes the binary AndroidManifest.xml itself,
-zips the page in as an asset and signs with apksig. Needs Java 11+ and python3.
+writes the small resource table for the icon and the TV banner, zips the page
+in as an asset and signs with apksig. Needs Java 11+ and python3.
 
     node build.js && python3 android/build.py   ->  android/silent-city-tv.apk
 
-Checked with apksig and androguard; not yet tried on a real device.
+Checked with apksig and androguard.
 """
 import getpass, os, shutil, struct, subprocess, sys, urllib.request, zipfile
 
@@ -16,8 +17,8 @@ ROOT = os.path.dirname(HERE)
 CACHE = os.path.join(HERE, '.cache')
 OUT = os.path.join(HERE, 'silent-city-tv.apk')
 PACKAGE = 'io.github.nadervafaii.silentcity'
-VERSION_CODE, VERSION_NAME = 1, '1.0'
-MIN_SDK, TARGET_SDK = 24, 30  # Android 7+: a v2 signature is enough
+VERSION_CODE, VERSION_NAME = 2, '2.0'
+MIN_SDK, TARGET_SDK = 24, 35  # Android 7+: a v2 signature is enough; a current target keeps Play Protect quiet
 MAVEN = 'https://repo1.maven.org/maven2/'
 DEPS = {
     'android.jar': 'org/robolectric/android-all/11-robolectric-6757853/android-all-11-robolectric-6757853.jar',
@@ -29,14 +30,20 @@ DEPS = {
 # the manifest, written as Android's binary XML (what aapt would produce)
 ANDROID_NS = 'http://schemas.android.com/apk/res/android'
 ATTR_IDS = {  # android.R.attr
-    'theme': 0x01010000, 'label': 0x01010001, 'name': 0x01010003, 'permission': 0x01010006,
+    'theme': 0x01010000, 'label': 0x01010001, 'icon': 0x01010002, 'name': 0x01010003, 'permission': 0x01010006,
     'exported': 0x01010010, 'screenOrientation': 0x0101001e, 'configChanges': 0x0101001f,
     'minSdkVersion': 0x0101020c, 'versionCode': 0x0101021b, 'versionName': 0x0101021c,
     'targetSdkVersion': 0x01010270, 'allowBackup': 0x01010280, 'required': 0x0101028e,
-    'hardwareAccelerated': 0x010102d3,
+    'hardwareAccelerated': 0x010102d3, 'banner': 0x010103f2,
 }
 THEME_BLACK_NOTITLEBAR_FULLSCREEN = 0x0103000a  # android.R.style
 CONFIG_CHANGES = 0x0ff0  # keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize
+# the app's own resources (resources.arsc): the TV banner and the icon
+RES_BANNER, RES_ICON = 0x7f010000, 0x7f020000
+RESOURCES = [  # (type, name, density, path in the apk, file in android/res)
+    ('drawable', 'banner', 320, 'res/drawable-xhdpi-v4/banner.png', 'banner.png'),    # 320x180, 160x90 dp
+    ('mipmap', 'ic_launcher', 640, 'res/mipmap-xxxhdpi-v4/ic_launcher.png', 'icon.png'),  # 192x192, 48 dp
+]
 
 
 class Ref(int):
@@ -58,10 +65,10 @@ def manifest_tree():
       ('uses-permission', [A('name', 'android.permission.INTERNET')], []),
       ('uses-feature', [A('name', 'android.software.leanback'), A('required', False)], []),
       ('uses-feature', [A('name', 'android.hardware.touchscreen'), A('required', False)], []),
-      ('application', [A('theme', Ref(THEME_BLACK_NOTITLEBAR_FULLSCREEN)), A('label', label), A('allowBackup', False),
-                       A('hardwareAccelerated', True)], [
+      ('application', [A('theme', Ref(THEME_BLACK_NOTITLEBAR_FULLSCREEN)), A('label', label), A('icon', Ref(RES_ICON)),
+                       A('banner', Ref(RES_BANNER)), A('allowBackup', False), A('hardwareAccelerated', True)], [
           ('activity', [A('name', PACKAGE + '.MainActivity'), A('exported', True), A('screenOrientation', 0),
-                        A('configChanges', Hex(CONFIG_CHANGES))], [
+                        A('configChanges', Hex(CONFIG_CHANGES)), A('banner', Ref(RES_BANNER))], [
               ('intent-filter', [], [
                   ('action', [A('name', 'android.intent.action.MAIN')], []),
                   ('category', [A('name', 'android.intent.category.LAUNCHER')], []),
@@ -77,6 +84,43 @@ def manifest_tree():
           ]),
       ]),
   ])
+
+
+def chunk(ctype, header, body):
+  return struct.pack('<HHI', ctype, len(header) + 8, len(header) + 8 + len(body)) + header + body
+
+
+def string_pool(strings):  # UTF-16
+  data, offsets = b'', []
+  for s in strings:
+    offsets.append(len(data))
+    u = s.encode('utf-16-le')
+    data += struct.pack('<H', len(u) // 2) + u + b'\0\0'
+  data += b'\0' * (-len(data) % 4)
+  return chunk(0x0001, struct.pack('<IIIII', len(strings), 0, 0, 28 + 4 * len(strings), 0),
+               b''.join(struct.pack('<I', o) for o in offsets) + data)
+
+
+def resources_arsc(res):
+  """A resource table with one file resource per type, each in one density
+  (type n gets id 0x7f0n0000), as aapt would write it."""
+  types, keys, paths = [r[0] for r in res], [r[1] for r in res], [r[3] for r in res]
+  body = b''
+  for i, (_, _, density, _, _) in enumerate(res):
+    tid = i + 1
+    body += chunk(0x0202, struct.pack('<BBHI', tid, 0, 0, 1), struct.pack('<I', 0x0100))  # typeSpec: varies by density
+    config = bytearray(64)  # ResTable_config
+    struct.pack_into('<I', config, 0, 64)
+    struct.pack_into('<H', config, 14, density)
+    struct.pack_into('<H', config, 24, 4)  # sdkVersion 4, as aapt adds for densities
+    header = struct.pack('<BBHII', tid, 0, 0, 1, 8 + 12 + 64 + 4) + bytes(config)
+    entry = struct.pack('<HHI', 8, 0, i) + struct.pack('<HBBI', 8, 0, 0x03, i)  # ResTable_entry + Res_value (string)
+    body += chunk(0x0201, header, struct.pack('<I', 0) + entry)
+  type_pool, key_pool = string_pool(types), string_pool(keys)
+  name = PACKAGE.encode('utf-16-le').ljust(256, b'\0')
+  pkg_header = struct.pack('<I', 0x7f) + name + struct.pack('<IIIII', 288, len(types), 288 + len(type_pool), len(keys), 0)
+  package = chunk(0x0200, pkg_header, type_pool + key_pool + body)
+  return chunk(0x0002, struct.pack('<I', 1), string_pool(paths) + package)
 
 
 def binary_xml(tree):
@@ -100,17 +144,7 @@ def binary_xml(tree):
     if s not in strings: strings.append(s)
   idx = {s: i for i, s in enumerate(strings)}
 
-  def chunk(ctype, header, body):
-    return struct.pack('<HHI', ctype, len(header) + 8, len(header) + 8 + len(body)) + header + body
-
-  data, offsets = b'', []
-  for s in strings:
-    offsets.append(len(data))
-    u = s.encode('utf-16-le')
-    data += struct.pack('<H', len(u) // 2) + u + b'\0\0'
-  data += b'\0' * (-len(data) % 4)
-  pool = chunk(0x0001, struct.pack('<IIIII', len(strings), 0, 0, 28 + 4 * len(strings), 0),
-               b''.join(struct.pack('<I', o) for o in offsets) + data)
+  pool = string_pool(strings)
   resmap = chunk(0x0180, b'', b''.join(struct.pack('<I', ATTR_IDS[n]) for n in attr_names))
 
   NONE = 0xFFFFFFFF
@@ -176,11 +210,17 @@ def main():
   run('java', '-cp', dx_jar, 'com.android.dx.command.Main', '--dex', '--min-sdk-version=%d' % MIN_SDK, '--output=' + dex, classes)
   unsigned = os.path.join(work, 'unsigned.apk')
   with zipfile.ZipFile(unsigned, 'w', zipfile.ZIP_DEFLATED) as z:
-    def add(name, data):
-      info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)); info.compress_type = zipfile.ZIP_DEFLATED
+    def add(name, data, stored=False):
+      info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+      info.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+      if stored:  # uncompressed entries start on a 4-byte boundary (Android 11+ wants that for resources.arsc)
+        info.extra = b'\0' * (-(z.fp.tell() + 30 + len(name.encode())) % 4)
       z.writestr(info, data)
+    add('resources.arsc', resources_arsc(RESOURCES), stored=True)
     add('AndroidManifest.xml', binary_xml(manifest_tree()))
     add('classes.dex', open(dex, 'rb').read())
+    for _, _, _, path, src in RESOURCES:
+      add(path, open(os.path.join(HERE, 'res', src), 'rb').read(), stored=True)
     add('assets/index.html', open(page, 'rb').read())
   # signing key: android/signing.p12 is in git, locked with a password only the
   # owner has (SILENTCITY_KEY_PASS, or typed in). Every version must be signed

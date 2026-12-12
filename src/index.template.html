@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!--sc-build:__BUILD__-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -7,7 +8,7 @@
 <meta name="description" content="A live, generative ASCII street scene. Every visit builds a new street: shops, neon, people, cars, rain.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+JP:wght@500;700&display=block" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+JP:wght@500;700&family=Vazirmatn:wght@400;600&display=block" rel="stylesheet">
 <style>
   html, body { margin: 0; height: 100%; background: #030307; overflow: hidden; }
   #c { position: fixed; inset: 0; display: block; image-rendering: pixelated; transition: opacity .28s ease; }
@@ -37,11 +38,53 @@
   /* tv mode (?tv=1, used by the Android TV screen saver): no menu, no cursor */
   body.tv #menu { display: none; }
   body.tv, body.tv * { cursor: none !important; }
-  #hint { position: fixed; left: 14px; bottom: 10px; z-index: 5; display: none; color: #9aa0b4; font: 500 12px/1.5 "JetBrains Mono", ui-monospace, monospace;
-    letter-spacing: .04em; text-shadow: 0 0 6px #000, 0 0 3px #000, 0 0 1px #000; transition: opacity 1s ease; }
-  #hint .k { color: #ff6fbf; }
+  /* ---- the Android TV app (tv.js) ---- */
+  #hint { position: fixed; right: 18px; bottom: 12px; z-index: 7; display: none; direction: rtl; color: #b4b8cc; font: 400 13px/1.5 Vazirmatn, Tahoma, sans-serif;
+    text-shadow: 0 0 6px #000, 0 0 3px #000, 0 0 1px #000; transition: opacity 1s ease; }
+  #hint .k { color: #ff6fbf; font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 600; }
   body.remote #hint { display: block; }
   #hint.gone { opacity: 0; }
+  #clock { position: fixed; top: 16px; right: 22px; z-index: 4; display: none; text-align: right; color: #ece8ff; pointer-events: none;
+    text-shadow: 0 0 8px #000, 0 0 3px #000, 0 0 1px #000, 0 0 1px #000; transition: transform 2s ease; }
+  body.tv #clock { display: block; }
+  #clock .t { font: 600 clamp(26px, 3.6vw, 64px)/1 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .02em; }
+  #clock .d, #clock .w { direction: rtl; font: 400 clamp(12px, 1.35vw, 24px)/1.5 Vazirmatn, Tahoma, sans-serif; color: #c9cbe0; margin-top: .2em; }
+  #clock .d.en { direction: ltr; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: clamp(11px, 1.2vw, 21px); }
+  #clock .d:empty, #clock .w:empty { display: none; }
+  #photos { position: fixed; inset: 0; z-index: 1; display: none; background: #000; }
+  body.photos #photos { display: block; }
+  body.photos #c { visibility: hidden; }
+  #photos .ph { position: absolute; inset: 0; opacity: 0; transition: opacity 1.4s ease; overflow: hidden; }
+  #photos .ph.on { opacity: 1; }
+  #photos .bg { position: absolute; inset: 0; background: center / cover no-repeat; }
+  #photos .bg.blur { inset: -40px; filter: blur(28px); }
+  #photos .bg::after { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, .55); }
+  #photos img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #dim { position: fixed; inset: 0; z-index: 6; background: #000; opacity: 0; pointer-events: none; transition: opacity 4s ease; }
+  body.dimmed #dim { opacity: .62; }
+  #toast { position: fixed; left: 50%; top: 18px; z-index: 11; transform: translate(-50%, -8px); direction: rtl; padding: 7px 16px; border-radius: 6px;
+    background: #0d0d16; border: 1px solid #2c2c40; color: #ece8ff; font: 400 15px/1.5 Vazirmatn, Tahoma, sans-serif; opacity: 0; pointer-events: none;
+    transition: opacity .3s, transform .3s; }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); }
+  #panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10; width: min(440px, 48vw); display: none; flex-direction: column; box-sizing: border-box;
+    padding: 16px 0 12px; direction: rtl; background: #08080e; border-left: 1px solid #24243a; color: #c3c6dc; font: 400 15px/1.45 Vazirmatn, Tahoma, sans-serif; }
+  body.panel #panel { display: flex; }
+  #panel h2 { margin: 0 22px 10px; font: 600 18px/1.4 Vazirmatn, Tahoma, sans-serif; color: #fff; }
+  #panel h2 small { margin-right: 10px; color: #ff6fbf; font: 500 11px "JetBrains Mono", ui-monospace, monospace; letter-spacing: .08em; }
+  #panel .rows { flex: 1; overflow-y: auto; scrollbar-width: none; }
+  #panel .rows::-webkit-scrollbar { display: none; }
+  #panel .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; padding: 6px 19px 6px 22px;
+    border-right: 3px solid transparent; cursor: pointer; }
+  #panel .row .v { color: #9fa3bc; }
+  #panel .row.f { background: #17172a; border-right-color: #ff4fb0; color: #fff; }
+  #panel .row.f .v { color: #ffd35f; }
+  #panel .row.f:not(.act) .v::before { content: '‹ '; color: #ff6fbf; }
+  #panel .row.f:not(.act) .v::after { content: ' ›'; color: #ff6fbf; }
+  #panel .row.off { opacity: .38; }
+  #panel .row.act .t { color: #ff8fcc; }
+  #panel .row.f.act .t { color: #fff; }
+  #panel .row .sub { flex-basis: 100%; font-size: 12px; color: #7d8199; }
+  #panel .foot { margin: 8px 22px 0; font-size: 12px; color: #6c7088; }
   #menu .show-mini { display: none; }
   #menu.mini .full-only { display: none; }
   #menu.mini .show-mini { display: inline; }
@@ -63,9 +106,15 @@
   </div>
   <a data-act="hide" class="show-mini" title="show the menu"><span class="k">H</span> menu</a>
 </div>
-<div id="hint"><span class="k">OK</span> random · <span class="k">▲</span> time · <span class="k">▼</span> weather · <span class="k">▶</span> new street · <span class="k">◀</span> live</div>
+<div id="photos"><div class="ph"><div class="bg"></div><img alt=""></div><div class="ph"><div class="bg"></div><img alt=""></div></div>
+<div id="clock"></div>
+<div id="dim"></div>
+<div id="hint" class="gone"></div>
+<div id="panel" lang="fa"></div>
+<div id="toast"></div>
 <div id="err">This needs WebGL. Please open it in a recent Chrome, Edge, Firefox or Safari.</div>
 <script>
+const SC_BUILD = __BUILD__;
 /*__SCRIPTS__*/
 (async function boot() {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));

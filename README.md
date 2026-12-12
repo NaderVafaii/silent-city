@@ -37,15 +37,40 @@ You can also put the settings in the URL:
 - `&live=1` turns on live mode (`&live=0` turns it off).
 - `&weather=clear|rain|snow|sakura` sets the weather.
 
-## On an Android TV box, as the screen saver
+## On an Android TV box: screen saver, app and photo frame
 
-`android/` holds a small Android TV app. It shows the street as the TV's screen saver (Settings → Device Preferences → Screen saver → **Silent City**) and as an app you can open from the home screen. The page is bundled inside the app, so it works offline.
+`android/` holds a small Android TV app (version 2.0). It shows the street as the TV's screen saver (Settings → Device Preferences → Screen saver → **Silent City**) and as an app you open from the home screen.
 
-- The screen saver runs the page with `?tv=1`: no menu, live time, a new street every 15 minutes (`&rotate=minutes`, `0` turns it off) and at most 30 frames a second (`&fps=`).
-- When you open it as an app, the remote works: **OK** random · **▲** time · **▼** weather · **▶** new street · **◀** live · **Back** closes it. The arrow keys also work in a browser.
-- **Download:** [`android/silent-city-tv.apk`](android/silent-city-tv.apk) (Android 7 or newer). Copy it to the box (a USB stick and a file manager work) and install it, allowing installs from that app if asked. Then choose **Silent City** under Settings → Device Preferences → Screen saver.
-- The page inside the app is a copy taken when the APK was built. Changes to the website reach the TV only with a new APK.
-- To build it: `node build.js && python3 android/build.py`. You need Java and Python, not the Android SDK. It is signed with `android/signing.p12`. The key is in git but locked with a password only the owner has. Give the password with `SILENTCITY_KEY_PASS=…` or type it in when asked. Every new version must be signed with this key, or the TV won't install it over the old one.
+- **Download:** [`android/silent-city-tv.apk`](android/silent-city-tv.apk) (Android 7 or newer). Copy it to the box (a USB stick and a file manager work) and install it, allowing installs from that app if asked. It installs over version 1.0 and keeps nothing from it. Then choose **Silent City** under Settings → Device Preferences → Screen saver.
+- **Settings** live in the app, not in the screen saver. Open the app and press **OK**. Use **▲▼** to choose a row and **◀ ▶** or **OK** to change it; **Back** closes the panel. They are:
+  - **Show:** Silent City, or photos.
+  - **Each photo:** 10 s to 5 min.
+  - **Time:** live (the real clock), day, dusk, night or late night.
+  - **Weather:** random, the real weather in your city, clear, rain, snow or blossoms.
+  - **New street:** every 5, 15 or 30 minutes, or never.
+  - **Quality:** high, or light for slow boxes (less glow work, 20 frames a second).
+  - **Zoom.**
+  - **Clock and temperature.**
+  - **Date:** Persian (Jalali), Gregorian or off.
+  - **City** for the temperature and the weather.
+  - **Dimming** after midnight (00:00–06:00).
+  - **Fetch now.**
+
+  The screen saver uses the same settings.
+- **Remote in the app:** **OK** settings · **▲** time · **▼** weather · **▶** new street · **◀** the street before · **Back** closes the app. With photos, **◀ ▶** move between them.
+- **Clock:** the time, the date and the temperature sit in the top-right corner. They move a few pixels every minute so they don't burn into the screen. The weather comes from [Open-Meteo](https://open-meteo.com) and needs no key.
+- **Photos** come from a public podspace folder (`PGBOLWZHCWP1ZQQ7`):
+  - They are cached on the box, scaled to fit the screen, over a blurred copy of themselves.
+  - Any image Android can read works, including HEIC on Android 9+.
+  - A file named like `name.no.jpg` is skipped.
+  - If the folder is empty or cannot be reached, the street is shown instead.
+- **Updates without a new APK:**
+  - The app shows what it already has, then fetches in the background. That happens when the app opens, when the screen saver starts, every 30 minutes while it runs, and when you choose **Fetch now**.
+  - It fetches new photos and also a newer page from GitHub (the site, then this branch, then the default branch). A page is used only if it is complete and its build stamp (`<!--sc-build:…-->`, written by `node build.js`) is newer than the one the app has.
+  - If a downloaded page fails to start three times, the app goes back to the page built into it.
+- **To build it:** `node build.js && python3 android/build.py`. You need Java and Python, not the Android SDK. The icon and banner are in `android/res/`.
+- **Signing:** the APK is signed with `android/signing.p12`. The key is in git but locked with a password only the owner has. Give the password with `SILENTCITY_KEY_PASS=…` or type it in when asked. Every new version must be signed with this key, or the TV won't install it over the old one.
+- The page alone works in a browser too: `index.html?tv=1&remote=1` shows the TV version, settings panel included. The arrow keys, Enter and Esc stand in for the remote.
 
 ## How it works
 
